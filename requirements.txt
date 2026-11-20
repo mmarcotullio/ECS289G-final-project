@@ -1,0 +1,13 @@
+torch
+terratorch
+pystac-client
+planetary-computer
+rasterio
+rioxarray
+xarray
+numpy
+pandas
+pyarrow
+scikit-learn
+pyyaml
+scipy
