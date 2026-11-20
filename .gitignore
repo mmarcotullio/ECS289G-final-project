@@ -1,0 +1,43 @@
+# Python & Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+build/
+dist/
+*.egg-info/
+
+# IDEs & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Agents
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.claudeignore
+*.claude*
+
+# Data, Checkpoints & Artifacts
+data/raw/
+data/processed/
+data/chips/
+*.tif
+*.tiff
+*.nc
+*.hdf
+*.h5
+*.parquet
+checkpoints/
+outputs/
+logs/
+wandb/
+mlruns/
+.env
