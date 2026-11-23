@@ -1,41 +1,67 @@
 # ==============================================================================
 # Project Configuration
 # ==============================================================================
-# 1. project: random_seed, experiment_name, output_dir, log_dir
-# 2. region_and_time:
-#    - study_area_bbox: [-118.0, 31.0, -109.0, 37.0] # Rough bounding box for US Mojave/Sonoran desert regions
-#    - years: [2022, 2023]
-#    - seasonal_windows: 4 date ranges (Winter, Spring, Summer, Autumn)
-# 3. data:
-#    - stac_catalog: "https://planetarycomputer.microsoft.com/api/stac/v1"
-#    - hls_bands: ["Blue", "Green", "Red", "Narrow_NIR", "SWIR1", "SWIR2"]
-#    - chip_size_px: 224          # 30m resolution -> 6720m footprint
-#    - target_grid_px: 14         # ~480m/500m resolution -> 16x16 HLS pixels per cell
-#    - target_bands: ["Albedo_BSA_shortwave"]
-#    - sw_down_source: "era5"     # ERA5 surface_solar_radiation_downwards via MPC STAC
-#    - radiative_kernel_path: "data/raw/kernels/era5_albedo_kernel.nc"  # published ERA5-based surface-albedo kernel
-#    - min_valid_quality_fraction: 0.75
-# 4. splitting:
-#    - spatial_block_km: 50.0
-#    - buffer_km: 5.0
-#    - split_ratios: {train: 0.70, val: 0.15, test: 0.15}
-# 5. model:
-#    - name: "prithvi"            # "prithvi" (PrithviAlbedoRegressor) or "tabular_rf" (Baseline B1)
-#    - backbone_name: "Prithvi-EO-2.0-300M-TL"
-#    - num_timestamps: 4
-#    - use_temporal_location_metadata: true
-#    - fine_tune_mode: "lora"     # "frozen" = frozen-Prithvi baseline probe; "lora" = default fine-tune; "full" if VRAM permits
-#    - lora_rank: 16
-# 6. training:
-#    - batch_size: 16
-#    - max_epochs: 30
-#    - learning_rate_decoder: 1.0e-3
-#    - learning_rate_backbone: 5.0e-5
-#    - weight_decay: 0.05
-#    - lr_scheduler: "cosine"     # with linear warmup
-#    - warmup_epochs: 2
-#    - loss_fn: "masked_huber"
-# 7. evaluation:
-#    - bootstrap_iterations: 1000
-#    - confidence_level: 0.95
-#    - target_rmse_improvement_pct: 10.0
+project:
+  random_seed: 42
+  experiment_name: "prithvi_lora"
+  output_dir: "outputs"          # metrics.jsonl, summary.json, resolved config
+  checkpoint_dir: "checkpoints"  # best.pt / last.pt per experiment
+
+region_and_time:
+  study_area_bbox: [-118.0, 31.0, -109.0, 37.0]   # Rough bounding box for US Mojave/Sonoran desert regions
+  years: [2022, 2023]
+  seasonal_windows:               # 4 date ranges (Winter, Spring, Summer, Autumn), month-day
+    - ["12-01", "02-28"]
+    - ["03-01", "05-31"]
+    - ["06-01", "08-31"]
+    - ["09-01", "11-30"]
+
+data:
+  stac_catalog: "https://planetarycomputer.microsoft.com/api/stac/v1"
+  hls_bands: ["Blue", "Green", "Red", "Narrow_NIR", "SWIR1", "SWIR2"]
+  chip_size_px: 224               # 30m resolution -> 6720m footprint
+  target_grid_px: 14              # ~480m/500m resolution -> 16x16 HLS pixels per cell
+  target_bands: ["Albedo_BSA_shortwave"]
+  sw_down_source: "era5"          # ERA5 surface_solar_radiation_downwards via MPC STAC
+  radiative_kernel_path: "data/raw/kernels/era5_albedo_kernel.nc"   # published ERA5-based surface-albedo kernel
+  min_valid_quality_fraction: 0.75
+  chips_dir: "data/chips"         # one .npz per chip (see src/dataset.py for the format)
+  manifest_path: "data/chips/manifest.parquet"
+
+splitting:
+  spatial_block_km: 50.0
+  buffer_km: 5.0
+  split_ratios: {train: 0.70, val: 0.15, test: 0.15}
+
+model:
+  name: "prithvi"                 # "prithvi" (PrithviAlbedoRegressor) or "tabular_rf" (Baseline B1)
+  backbone_name: "Prithvi-EO-2.0-300M-TL"
+  pretrained: true
+  num_timestamps: 4
+  use_temporal_location_metadata: true
+  fine_tune_mode: "lora"          # "frozen" = Baseline B2 probe; "lora" = default fine-tune; "full" if VRAM permits
+  lora_rank: 16
+  unfreeze_blocks: 4              # top-N transformer blocks that get LoRA adapters / are unfrozen (of 24)
+  decoder_hidden_dim: 256
+  random_forest:                  # Baseline B1
+    n_estimators: 500
+    max_depth: null
+
+training:
+  batch_size: 16
+  max_epochs: 30
+  learning_rate_decoder: 1.0e-3
+  learning_rate_backbone: 5.0e-5
+  weight_decay: 0.05
+  lr_scheduler: "cosine"          # with linear warmup
+  warmup_epochs: 2
+  loss_fn: "masked_huber"         # or "masked_mse"
+  huber_delta: 0.05
+  grad_clip: 1.0
+  amp: true                       # bf16 if supported, else fp16 with loss scaling
+  num_workers: 4
+
+evaluation:
+  bootstrap_iterations: 1000
+  confidence_level: 0.95
+  target_rmse_improvement_pct: 10.0

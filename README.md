@@ -31,3 +31,22 @@ To respect the spatial resolution and spectral pretraining distribution of `Prit
 * `src/train.py`: Training loop with quality-masked pixel loss and differential learning rates.
 * `src/evaluate.py`: Evaluation suite for Black-Sky albedo accuracy, bare-soil-relative radiative forcing error, and spatial generalization.
 * `src/interpret.py`: Spatial attribution (patch occlusion / Grad-CAM) linking 30m desert vegetation texture to 500m albedo anomalies.
+
+## Setup
+Requires Python 3.10+ (TerraTorch) and a CUDA GPU. The pinned torch build targets CUDA 12.6 wheels, which run on NVIDIA driver 525 or newer.
+
+```bash
+uv venv --python 3.11 .venv && source .venv/bin/activate
+uv pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu126
+```
+
+The Prithvi-EO-2.0-300M-TL weights (1.2 GB) are downloaded from Hugging Face into `~/.cache/huggingface` the first time a model is built.
+
+## Running
+Train on real chips once `data/chips/manifest.parquet` exists (format in `src/dataset.py`):
+```bash
+python -m src.train --fine-tune-mode frozen --experiment-name b2_frozen   # Baseline B2
+python -m src.train --fine-tune-mode lora   --experiment-name prithvi_lora  # fine-tuned
+```
+
+Metrics are written to `outputs/<experiment>/metrics.jsonl` and checkpoints to `checkpoints/<experiment>/`. Run `python -m src.train --help` for all overrides.
