@@ -41,6 +41,10 @@ uv pip install -r requirements.txt --extra-index-url https://download.pytorch.or
 ```
 
 The Prithvi-EO-2.0-300M-TL weights (1.2 GB) are downloaded from Hugging Face into `~/.cache/huggingface` the first time a model is built.
+To do so, run once from the repo root:
+```bash
+python -c "from src.models import PrithviAlbedoRegressor; PrithviAlbedoRegressor(fine_tune_mode='frozen')"
+```
 
 ## Running
 Train on real chips once `data/chips/manifest.parquet` exists (format in `src/dataset.py`):
