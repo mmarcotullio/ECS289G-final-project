@@ -1,13 +1,267 @@
-# ==============================================================================
-# Training Loop
-# ==============================================================================
-# 1. Quality-Masked Loss Function (MaskedAlbedoLoss):
-#    - Compute Huber / MSE loss on the 14x14 grid, masked by MCD43A2 quality flags.
-#
-# 2. Optimizer & Scheduler Setup:
-#    - Differential learning rates for backbone vs. decoder (via model.trainable_parameter_groups()).
-#    - Cosine learning-rate schedule with linear warmup (config.training.lr_scheduler, warmup_epochs).
-#
-# 3. Training Loop:
-#    - Track train loss and validation masked RMSE/MAE for Black-Sky albedo.
-#    - Checkpointing and metric logging.
+"""Training loop for the Prithvi albedo regressor (frozen probe, LoRA, or full fine-tuning).
+
+1. MaskedAlbedoLoss: Huber or MSE on the 14x14 grid, masked by MCD43A2 quality flags.
+2. Optimizer and scheduler: AdamW with differential learning rates for backbone vs. decoder
+   (via model.trainable_parameter_groups()) and a cosine schedule with linear warmup.
+3. Loop: tracks train loss and validation masked RMSE/MAE/bias, saves best and last checkpoints,
+   and appends one JSON line per epoch to <output_dir>/<experiment_name>/metrics.jsonl.
+
+Usage:
+    python -m src.train --config configs/config.yaml --fine-tune-mode frozen --experiment-name b2_frozen
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import math
+import random
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+import yaml
+from torch import nn
+from torch.utils.data import DataLoader
+
+from src.dataset import AlbedoChipDataset
+from src.models import build_model
+
+logger = logging.getLogger("train")
+
+
+# ----------------------------------------------------------------------------- config
+def load_config(path: str | Path) -> dict[str, Any]:
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+# ----------------------------------------------------------------------------- loss
+class MaskedAlbedoLoss(nn.Module):
+    def __init__(self, kind: str = "masked_huber", huber_delta: float = 0.05):
+        super().__init__()
+        if kind not in ("masked_huber", "masked_mse"):
+            raise ValueError(f"loss_fn must be 'masked_huber' or 'masked_mse', got {kind!r}")
+        self.kind = kind
+        self.delta = huber_delta
+
+    def forward(self, pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        if self.kind == "masked_huber":
+            per = nn.functional.huber_loss(pred, target, reduction="none", delta=self.delta)
+        else:
+            per = (pred - target) ** 2
+        return (per * mask).sum() / mask.sum().clamp(min=1.0)
+
+
+# ----------------------------------------------------------------------------- optimizer / scheduler
+def build_optimizer(model, tcfg: dict[str, Any]) -> torch.optim.Optimizer:
+    groups = model.trainable_parameter_groups()
+    param_groups = [{"params": groups["decoder"], "lr": float(tcfg["learning_rate_decoder"]), "name": "decoder"}]
+    if groups["backbone"]:
+        param_groups.append(
+            {"params": groups["backbone"], "lr": float(tcfg["learning_rate_backbone"]), "name": "backbone"}
+        )
+    return torch.optim.AdamW(param_groups, weight_decay=float(tcfg.get("weight_decay", 0.05)))
+
+
+def build_scheduler(optimizer, tcfg: dict[str, Any], steps_per_epoch: int):
+    total = max(1, int(tcfg["max_epochs"]) * steps_per_epoch)
+    warmup = int(tcfg.get("warmup_epochs", 0)) * steps_per_epoch
+    kind = tcfg.get("lr_scheduler", "cosine")
+
+    def lr_lambda(step: int) -> float:
+        if warmup > 0 and step < warmup:
+            return (step + 1) / warmup
+        if kind != "cosine":
+            return 1.0
+        progress = (step - warmup) / max(1, total - warmup)
+        return 0.5 * (1.0 + math.cos(math.pi * min(1.0, progress)))
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
+
+
+# ----------------------------------------------------------------------------- data
+def build_dataloaders(cfg: dict[str, Any], batch_size: int, num_workers: int):
+    dcfg = cfg["data"]
+    manifest, chips_root = dcfg["manifest_path"], dcfg.get("chips_dir")
+    train_ds = AlbedoChipDataset(manifest, "train", chips_root, augment=True, seed=cfg["project"]["random_seed"])
+    val_ds = AlbedoChipDataset(manifest, "val", chips_root, augment=False)
+    pin = torch.cuda.is_available()
+    train_dl = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=num_workers, pin_memory=pin, drop_last=True)
+    val_dl = DataLoader(val_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin)
+    return train_dl, val_dl
+
+
+def _to_device(batch: dict[str, Any], device: torch.device) -> dict[str, Any]:
+    return {k: (v.to(device, non_blocking=True) if torch.is_tensor(v) else v) for k, v in batch.items()}
+
+
+# ----------------------------------------------------------------------------- evaluation
+@torch.no_grad()
+def evaluate(model, loader, device, loss_fn, use_coords: bool, amp_dtype) -> dict[str, float]:
+    model.eval()
+    sq = ab = bias = n = loss_sum = 0.0
+    for batch in loader:
+        batch = _to_device(batch, device)
+        with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+            pred = model(batch["x"], batch["temporal_coords"] if use_coords else None, batch["location_coords"] if use_coords else None)
+        pred = pred.float()
+        y, m = batch["y"], batch["mask"]
+        loss_sum += loss_fn(pred, y, m).item() * m.sum().item()
+        err = (pred - y) * m
+        sq += (err**2).sum().item()
+        ab += err.abs().sum().item()
+        bias += err.sum().item()
+        n += m.sum().item()
+    n = max(n, 1.0)
+    return {"val_loss": loss_sum / n, "val_rmse": math.sqrt(sq / n), "val_mae": ab / n, "val_bias": bias / n, "val_pixels": n}
+
+
+# ----------------------------------------------------------------------------- training
+def train(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    set_seed(cfg["project"]["random_seed"])
+    tcfg = cfg["training"]
+    device = torch.device(args.device if args.device else ("cuda" if torch.cuda.is_available() else "cpu"))
+
+    out_dir = Path(cfg["project"]["output_dir"]) / cfg["project"]["experiment_name"]
+    ckpt_dir = Path(cfg["project"].get("checkpoint_dir", "checkpoints")) / cfg["project"]["experiment_name"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    with open(out_dir / "config_resolved.yaml", "w") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False)
+
+    train_dl, val_dl = build_dataloaders(cfg, int(tcfg["batch_size"]), int(tcfg.get("num_workers", 4)))
+    steps_per_epoch = len(train_dl) if not args.max_steps_per_epoch else min(len(train_dl), args.max_steps_per_epoch)
+
+    model = build_model(cfg).to(device)
+    counts = model.count_parameters()
+    logger.info("model=%s mode=%s params=%s device=%s", cfg["model"]["name"], model.fine_tune_mode, counts, device)
+
+    loss_fn = MaskedAlbedoLoss(tcfg.get("loss_fn", "masked_huber"), float(tcfg.get("huber_delta", 0.05)))
+    optimizer = build_optimizer(model, tcfg)
+    scheduler = build_scheduler(optimizer, tcfg, steps_per_epoch)
+
+    # Mixed precision: bf16 where supported, else fp16 with loss scaling, else off.
+    amp_enabled = bool(tcfg.get("amp", True)) and device.type == "cuda"
+    amp_dtype = None
+    if amp_enabled:
+        amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=(amp_dtype == torch.float16))
+    use_coords = bool(cfg["model"].get("use_temporal_location_metadata", True))
+    grad_clip = float(tcfg.get("grad_clip", 1.0))
+
+    metrics_path = out_dir / "metrics.jsonl"
+    best_rmse, best_epoch, history = float("inf"), -1, []
+    step = 0
+    for epoch in range(int(tcfg["max_epochs"])):
+        model.train()
+        t0, run_loss, run_n = time.time(), 0.0, 0
+        for i, batch in enumerate(train_dl):
+            if args.max_steps_per_epoch and i >= args.max_steps_per_epoch:
+                break
+            batch = _to_device(batch, device)
+            with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+                pred = model(batch["x"], batch["temporal_coords"] if use_coords else None, batch["location_coords"] if use_coords else None)
+            loss = loss_fn(pred.float(), batch["y"], batch["mask"])
+            optimizer.zero_grad(set_to_none=True)
+            scaler.scale(loss).backward()
+            if grad_clip > 0:
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_([p for g in optimizer.param_groups for p in g["params"]], grad_clip)
+            scaler.step(optimizer)
+            scaler.update()
+            scheduler.step()
+            step += 1
+            run_loss += loss.item()
+            run_n += 1
+            if args.log_every and step % args.log_every == 0:
+                logger.info("epoch %d step %d loss %.5f lr %.2e", epoch, step, loss.item(), optimizer.param_groups[0]["lr"])
+
+        val = evaluate(model, val_dl, device, loss_fn, use_coords, amp_dtype)
+        rec = {"epoch": epoch, "step": step, "train_loss": run_loss / max(run_n, 1), "epoch_time_s": time.time() - t0, **val}
+        history.append(rec)
+        with open(metrics_path, "a") as f:
+            f.write(json.dumps(rec) + "\n")
+        logger.info("epoch %d train_loss %.5f val_rmse %.5f val_mae %.5f val_bias %+.5f (%.0fs)",
+                    epoch, rec["train_loss"], val["val_rmse"], val["val_mae"], val["val_bias"], rec["epoch_time_s"])
+
+        state = {"epoch": epoch, "model": _trainable_state_dict(model), "config": cfg, "metrics": rec}
+        torch.save(state, ckpt_dir / "last.pt")
+        if val["val_rmse"] < best_rmse:
+            best_rmse, best_epoch = val["val_rmse"], epoch
+            torch.save(state, ckpt_dir / "best.pt")
+
+    summary = {"best_val_rmse": best_rmse, "best_epoch": best_epoch, "epochs": len(history), "params": counts}
+    with open(out_dir / "summary.json", "w") as f:
+        json.dump(summary, f, indent=2)
+    logger.info("done: %s", summary)
+    return summary
+
+
+def _trainable_state_dict(model) -> dict[str, torch.Tensor]:
+    """Save only trainable tensors (decoder + adapters/unfrozen blocks); the frozen backbone is reloadable."""
+    trainable = {n for n, p in model.named_parameters() if p.requires_grad}
+    return {k: v.detach().cpu() for k, v in model.state_dict().items() if k in trainable or k.startswith("decoder.")}
+
+
+def load_trained(model, ckpt_path: str | Path, strict: bool = False):
+    state = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    missing, unexpected = model.load_state_dict(state["model"], strict=strict)
+    return state
+
+
+# ----------------------------------------------------------------------------- CLI
+def parse_args(argv=None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--config", default="configs/config.yaml")
+    p.add_argument("--fine-tune-mode", choices=["frozen", "lora", "full"], help="override model.fine_tune_mode")
+    p.add_argument("--experiment-name", help="override project.experiment_name")
+    p.add_argument("--epochs", type=int, help="override training.max_epochs")
+    p.add_argument("--batch-size", type=int, help="override training.batch_size")
+    p.add_argument("--lr-decoder", type=float, help="override training.learning_rate_decoder")
+    p.add_argument("--lr-backbone", type=float, help="override training.learning_rate_backbone")
+    p.add_argument("--num-workers", type=int)
+    p.add_argument("--device", help="cuda, cuda:1, or cpu (default: auto)")
+    p.add_argument("--max-steps-per-epoch", type=int, default=None)
+    p.add_argument("--log-every", type=int, default=10)
+    return p.parse_args(argv)
+
+
+def apply_overrides(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    if args.fine_tune_mode:
+        cfg["model"]["fine_tune_mode"] = args.fine_tune_mode
+    if args.experiment_name:
+        cfg["project"]["experiment_name"] = args.experiment_name
+    if args.epochs is not None:
+        cfg["training"]["max_epochs"] = args.epochs
+    if args.batch_size is not None:
+        cfg["training"]["batch_size"] = args.batch_size
+    if args.lr_decoder is not None:
+        cfg["training"]["learning_rate_decoder"] = args.lr_decoder
+    if args.lr_backbone is not None:
+        cfg["training"]["learning_rate_backbone"] = args.lr_backbone
+    if args.num_workers is not None:
+        cfg["training"]["num_workers"] = args.num_workers
+    return cfg
+
+
+def main(argv=None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", stream=sys.stdout)
+    args = parse_args(argv)
+    cfg = apply_overrides(load_config(args.config), args)
+    train(cfg, args)
+
+
+if __name__ == "__main__":
+    main()
