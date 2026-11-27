@@ -1,12 +1,11 @@
-"""Spatial block splitting and PyTorch spatiotemporal dataset.
+"""Spatial splitting and PyTorch spatiotemporal dataset.
 
-1. Spatial splitting (create_splits): assign chips to 50 km blocks and partition blocks into
-   train/val/test with a 5 km buffer. Implemented alongside data_pipeline.py; until then the
-   manifest's `split` column is taken as given.
+1. create_splits: group chips into cell_size_deg lat/lon cells and assign whole cells to
+   train/val/test, so no test chip shares a cell with a training chip.
 
 2. AlbedoChipDataset(torch.utils.data.Dataset)
    - Loads multi-temporal HLS inputs (6, T, 224, 224), normalized with Prithvi-EO-2.0 statistics.
-   - Loads the 14x14 Black-Sky albedo target, quality mask, SW_down, K_alpha and land-cover.
+   - Loads the 14x14 Black-Sky albedo target, quality mask, and time/location coordinates.
    - Applies synchronized flips/rotations to inputs and targets during training.
 
 3. TabularFeatureExtractor (Baseline B1): per-cell band means/stds, NDVI, SAVI, EVI, lat/lon.
@@ -17,10 +16,7 @@ Chip file format (one .npz per chip, written by data_pipeline.py):
     qa_mask         uint8   (14, 14)          1 = good BRDF inversion, 0 = poor/missing
     temporal_coords float32 (T, 2)            [year, day_of_year] per composite
     location_coords float32 (2,)              [lat, lon] of chip centre
-    sw_down         float32 (14, 14)          ERA5 downward shortwave, W/m^2
-    k_alpha         float32 (14, 14)          radiative kernel
-    landcover       uint8   (224, 224)        bare-soil / shrubland class map
-Manifest (parquet): columns chip_id, path, split, lat, lon, veg_fraction.
+Manifest (parquet): columns chip_id, path, lat, lon, ndvi_mean, split.
 """
 
 from __future__ import annotations
@@ -43,6 +39,22 @@ def normalize_hls(hls: np.ndarray) -> np.ndarray:
     mean = np.asarray(PRITHVI_V2_MEAN, dtype=np.float32)[:, None, None, None]
     std = np.asarray(PRITHVI_V2_STD, dtype=np.float32)[:, None, None, None]
     return ((hls.astype(np.float32) - mean) / std).astype(np.float32)
+
+
+def create_splits(manifest, cell_size_deg: float = 0.25, ratios=(0.70, 0.15, 0.15), seed: int = 42):
+    """Add a `split` column by assigning whole lat/lon cells to train/val/test."""
+    cells = (np.floor(manifest["lat"] / cell_size_deg).astype(int).astype(str) + "_"
+             + np.floor(manifest["lon"] / cell_size_deg).astype(int).astype(str))
+    unique = np.array(sorted(cells.unique()))
+    np.random.default_rng(seed).shuffle(unique)
+    n = len(unique)
+    n_train, n_val = int(round(ratios[0] * n)), int(round(ratios[1] * n))
+    label = {c: "train" for c in unique[:n_train]}
+    label.update({c: "val" for c in unique[n_train:n_train + n_val]})
+    label.update({c: "test" for c in unique[n_train + n_val:]})
+    out = manifest.copy()
+    out["split"] = cells.map(label)
+    return out
 
 
 def _random_dihedral(x_list: list[np.ndarray], rng: np.random.Generator) -> list[np.ndarray]:
@@ -92,12 +104,10 @@ class AlbedoChipDataset(Dataset):
             mask = z["qa_mask"].astype(np.float32)
             temporal = z["temporal_coords"].astype(np.float32)
             location = z["location_coords"].astype(np.float32)
-            sw_down = z["sw_down"].astype(np.float32) if "sw_down" in z else np.zeros_like(albedo)
-            k_alpha = z["k_alpha"].astype(np.float32) if "k_alpha" in z else np.ones_like(albedo)
 
         x = normalize_hls(hls)
         if self.augment:
-            x, albedo, mask, sw_down, k_alpha = _random_dihedral([x, albedo, mask, sw_down, k_alpha], self.rng)
+            x, albedo, mask = _random_dihedral([x, albedo, mask], self.rng)
 
         return {
             "x": torch.from_numpy(x),
@@ -105,8 +115,6 @@ class AlbedoChipDataset(Dataset):
             "mask": torch.from_numpy(mask),
             "temporal_coords": torch.from_numpy(temporal),
             "location_coords": torch.from_numpy(location),
-            "sw_down": torch.from_numpy(sw_down),
-            "k_alpha": torch.from_numpy(k_alpha),
             "chip_id": str(row["chip_id"]),
         }
 

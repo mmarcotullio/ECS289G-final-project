@@ -1,4 +1,4 @@
-"""Training loop for the Prithvi albedo regressor (frozen probe, LoRA, or full fine-tuning).
+"""Training loop for the Prithvi albedo regressor (frozen probe or LoRA fine-tuning).
 
 1. MaskedAlbedoLoss: Huber or MSE on the 14x14 grid, masked by MCD43A2 quality flags.
 2. Optimizer and scheduler: AdamW with differential learning rates for backbone vs. decoder
@@ -51,16 +51,12 @@ def set_seed(seed: int) -> None:
 class MaskedAlbedoLoss(nn.Module):
     def __init__(self, kind: str = "masked_huber", huber_delta: float = 0.05):
         super().__init__()
-        if kind not in ("masked_huber", "masked_mse"):
-            raise ValueError(f"loss_fn must be 'masked_huber' or 'masked_mse', got {kind!r}")
-        self.kind = kind
+        if kind != "masked_huber":
+            raise ValueError(f"loss_fn must be 'masked_huber', got {kind!r}")
         self.delta = huber_delta
 
     def forward(self, pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        if self.kind == "masked_huber":
-            per = nn.functional.huber_loss(pred, target, reduction="none", delta=self.delta)
-        else:
-            per = (pred - target) ** 2
+        per = nn.functional.huber_loss(pred, target, reduction="none", delta=self.delta)
         return (per * mask).sum() / mask.sum().clamp(min=1.0)
 
 
@@ -210,7 +206,7 @@ def train(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _trainable_state_dict(model) -> dict[str, torch.Tensor]:
-    """Save only trainable tensors (decoder + adapters/unfrozen blocks); the frozen backbone is reloadable."""
+    """Save only trainable tensors (decoder + LoRA adapters); the frozen backbone is reloadable."""
     trainable = {n for n, p in model.named_parameters() if p.requires_grad}
     return {k: v.detach().cpu() for k, v in model.state_dict().items() if k in trainable or k.startswith("decoder.")}
 
@@ -225,7 +221,7 @@ def load_trained(model, ckpt_path: str | Path, strict: bool = False):
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default="configs/config.yaml")
-    p.add_argument("--fine-tune-mode", choices=["frozen", "lora", "full"], help="override model.fine_tune_mode")
+    p.add_argument("--fine-tune-mode", choices=["frozen", "lora"], help="override model.fine_tune_mode")
     p.add_argument("--experiment-name", help="override project.experiment_name")
     p.add_argument("--epochs", type=int, help="override training.max_epochs")
     p.add_argument("--batch-size", type=int, help="override training.batch_size")

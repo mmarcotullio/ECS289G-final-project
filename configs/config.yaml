@@ -8,7 +8,7 @@ project:
   checkpoint_dir: "checkpoints"  # best.pt / last.pt per experiment
 
 region_and_time:
-  study_area_bbox: [-118.0, 31.0, -109.0, 37.0]   # Rough bounding box for US Mojave/Sonoran desert regions
+  study_area_bbox: [-118.0, 33.7, -114.0, 37.0]   # Mojave Desert (lon_min, lat_min, lon_max, lat_max)
   years: [2022, 2023]
   seasonal_windows:               # 4 date ranges (Winter, Spring, Summer, Autumn), month-day
     - ["12-01", "02-28"]
@@ -22,15 +22,15 @@ data:
   chip_size_px: 224               # 30m resolution -> 6720m footprint
   target_grid_px: 14              # ~480m/500m resolution -> 16x16 HLS pixels per cell
   target_bands: ["Albedo_BSA_shortwave"]
-  sw_down_source: "era5"          # ERA5 surface_solar_radiation_downwards via MPC STAC
-  radiative_kernel_path: "data/raw/kernels/era5_albedo_kernel.nc"   # published ERA5-based surface-albedo kernel
   min_valid_quality_fraction: 0.75
+  landcover_filter:               # ESA WorldCover (MPC collection "esa-worldcover"), used only to skip non-desert chips
+    excluded_classes: [50, 40, 80]   # 50 built-up, 40 cropland, 80 permanent water
+    max_excluded_fraction: 0.05      # skip chip if excluded classes cover more than this fraction
   chips_dir: "data/chips"         # one .npz per chip (see src/dataset.py for the format)
   manifest_path: "data/chips/manifest.parquet"
 
 splitting:
-  spatial_block_km: 50.0
-  buffer_km: 5.0
+  cell_size_deg: 0.25             # chips grouped into ~25 km cells; whole cells assigned to one split
   split_ratios: {train: 0.70, val: 0.15, test: 0.15}
 
 model:
@@ -39,9 +39,9 @@ model:
   pretrained: true
   num_timestamps: 4
   use_temporal_location_metadata: true
-  fine_tune_mode: "lora"          # "frozen" = Baseline B2 probe; "lora" = default fine-tune; "full" if VRAM permits
+  fine_tune_mode: "lora"          # "frozen" = Baseline B2 probe; "lora" = fine-tuned model
   lora_rank: 16
-  unfreeze_blocks: 4              # top-N transformer blocks that get LoRA adapters / are unfrozen (of 24)
+  lora_blocks: 4                  # top-N transformer blocks (of 24) that receive LoRA adapters
   decoder_hidden_dim: 256
   random_forest:                  # Baseline B1
     n_estimators: 500
@@ -55,7 +55,7 @@ training:
   weight_decay: 0.05
   lr_scheduler: "cosine"          # with linear warmup
   warmup_epochs: 2
-  loss_fn: "masked_huber"         # or "masked_mse"
+  loss_fn: "masked_huber"
   huber_delta: 0.05
   grad_clip: 1.0
   amp: true                       # bf16 if supported, else fp16 with loss scaling
