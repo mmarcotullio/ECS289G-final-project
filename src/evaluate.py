@@ -2,15 +2,13 @@
 # Evaluation & Hypothesis Testing
 # ==============================================================================
 # 1. Black-Sky Albedo Metrics:
-#    - RMSE, MAE, MBE, and R^2 against high-quality MCD43A3 BSA retrievals.
+#    - RMSE, MAE, MBE, and R^2 against high-quality MCD43A3 BSA retrievals on the test split.
 #
-# 2. Derived Radiative Forcing (Delta-RF) Evaluation:
-#    - Compute forcing: Delta_RF = - SW_down * K_alpha * (alpha - alpha_bare_soil_reference)
-#      (SW_down from ERA5, K_alpha from the ERA5-based radiative kernel, both loaded per chip by the dataset).
-#    - Report Delta-RF RMSE and MAE across test tiles.
+# 2. Vegetation Stratification:
+#    - Stratify errors by quartiles of mean chip NDVI (manifest.ndvi_mean) to compare performance in
+#      highly sparse vs. denser shrubland.
 #
-# 3. Vegetation Density Stratification:
-#    - Stratify errors by sub-pixel vegetation fraction to evaluate performance in highly sparse vs. dense shrub patches.
-#
-# 4. Statistical Significance:
-#    - Block-bootstrapped 95% confidence intervals and paired Wilcoxon signed-rank tests against both baselines (B1 Random Forest, B2 frozen Prithvi).
+# 3. Statistical Significance:
+#    - Cell-bootstrapped 95% confidence intervals and paired Wilcoxon signed-rank tests of the
+#      fine-tuned model against B1 (Random Forest) and B2 (frozen Prithvi).
+#    - Report whether the >= 10% RMSE reduction over B1 (config.evaluation.target_rmse_improvement_pct) is met.

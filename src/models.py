@@ -1,4 +1,4 @@
-"""Prithvi-EO-2.0 albedo regressor (frozen / LoRA / full fine-tuning) and the random forest baseline."""
+"""Prithvi-EO-2.0 albedo regressor (frozen probe or LoRA fine-tuning) and the random forest baseline."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ BACKBONES = {"Prithvi-EO-2.0-300M-TL": "prithvi_eo_v2_300_tl"}
 # HLS bands in Prithvi pretraining order; the input tensor must use this channel order.
 HLS_BANDS = ["BLUE", "GREEN", "RED", "NIR_NARROW", "SWIR_1", "SWIR_2"]
 
-FINE_TUNE_MODES = ("frozen", "lora", "full")
+FINE_TUNE_MODES = ("frozen", "lora")
 
 
 class SpatialAggregationDecoder(nn.Module):
@@ -45,7 +45,7 @@ class PrithviAlbedoRegressor(nn.Module):
         num_frames: int = 4,
         fine_tune_mode: str = "lora",
         lora_rank: int = 16,
-        unfreeze_blocks: int = 4,
+        lora_blocks: int = 4,
         decoder_hidden_dim: int = 256,
         out_grid: int = 14,
         pretrained: bool = True,
@@ -61,24 +61,16 @@ class PrithviAlbedoRegressor(nn.Module):
             BACKBONES.get(backbone_name, backbone_name), pretrained=pretrained, num_frames=num_frames, bands=HLS_BANDS
         )
         self.decoder = SpatialAggregationDecoder(self.backbone.embed_dim, num_frames, decoder_hidden_dim, out_grid)
-        self._set_trainable(lora_rank, unfreeze_blocks)
+        self._set_trainable(lora_rank, lora_blocks)
 
-    def _set_trainable(self, lora_rank: int, unfreeze_blocks: int) -> None:
+    def _set_trainable(self, lora_rank: int, lora_blocks: int) -> None:
         for p in self.backbone.parameters():
             p.requires_grad_(False)
         if self.fine_tune_mode == "frozen":
             return
 
         n_blocks = len(self.backbone.blocks)
-        top = range(n_blocks - unfreeze_blocks, n_blocks)
-
-        if self.fine_tune_mode == "full":
-            for i in top:
-                for p in self.backbone.blocks[i].parameters():
-                    p.requires_grad_(True)
-            for p in self.backbone.norm.parameters():
-                p.requires_grad_(True)
-            return
+        top = range(n_blocks - lora_blocks, n_blocks)
 
         from peft import LoraConfig
         from peft.mapping import inject_adapter_in_model
@@ -145,7 +137,7 @@ def build_model(config: dict):
             num_frames=m["num_timestamps"],
             fine_tune_mode=m["fine_tune_mode"],
             lora_rank=m["lora_rank"],
-            unfreeze_blocks=m["unfreeze_blocks"],
+            lora_blocks=m["lora_blocks"],
             decoder_hidden_dim=m["decoder_hidden_dim"],
             out_grid=config["data"]["target_grid_px"],
             pretrained=m.get("pretrained", True),

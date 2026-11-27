@@ -4,26 +4,24 @@
 # This module uses pystac-client and planetary-computer to extract and align data:
 #
 # 1. Sample Grid Generation:
-#    - Generate a regular grid of 6.72 km x 6.72 km chip bounding boxes across the US desert bbox.
+#    - Generate a regular grid of 6.72 km x 6.72 km chip bounding boxes across the Mojave bbox
+#      (config.region_and_time.study_area_bbox).
+#    - Land-cover filter: read the ESA WorldCover window for each chip (MPC collection "esa-worldcover") and skip
+#      the chip if built-up, cropland or permanent-water classes (config.data.landcover_filter.excluded_classes)
+#      exceed max_excluded_fraction. WorldCover is used for nothing else.
 #
 # 2. HLS V2 Surface Reflectance Extraction (30m):
 #    - Query the MPC STAC catalog for Harmonized Landsat Sentinel-2.
-#    - Apply cloud/shadow masking.
-#    - Compute median composites for the 6 required bands: [Blue, Green, Red, Narrow NIR, SWIR1, SWIR2].
-#    - Export as (6, T=4, 224, 224) tensors with metadata.
+#    - Apply Fmask cloud/shadow masking.
+#    - Compute median composites per seasonal window for the 6 bands: [Blue, Green, Red, Narrow NIR, SWIR1, SWIR2].
+#    - Export as (6, T=4, 224, 224) tensors with temporal and location coordinates.
 #
 # 3. MODIS MCD43A3 & MCD43A2 Target Alignment:
 #    - Query MPC STAC for MODIS MCD43A3 (Albedo_BSA_shortwave) and MCD43A2 (Quality mask).
 #    - Reproject and resample onto the 14x14 (480m) target grid aligned with each HLS chip.
-#    - Store binary quality mask (1 = good BRDF inversion, 0 = poor/missing).
+#    - Store binary quality mask (1 = good BRDF inversion, 0 = poor/missing); drop chips below
+#      config.data.min_valid_quality_fraction.
 #
-# 4. Ancillary Radiative & Land-Cover Layers:
-#    - Extract ERA5 downward shortwave radiation (SW_down, surface_solar_radiation_downwards) via MPC STAC,
-#      averaged over each seasonal window and sampled per chip.
-#    - Load the published ERA5-based surface-albedo radiative kernel (K_alpha) from config.data.radiative_kernel_path
-#      and sample it onto each chip (monthly climatology matched to the seasonal windows).
-#    - Extract ESA WorldCover / NLCD masks to identify bare-soil vs. shrubland pixels, used to compute the
-#      bare-soil spatial contrast reference (alpha_ref, see PLAN.md 1.2) and for vegetation-fraction stratification.
-#
-# 5. Output Manifest:
-#    - Write a master parquet index recording chip_id, paths, and vegetation fraction.
+# 4. Output Manifest:
+#    - Compute mean chip NDVI from the composites (vegetation proxy for stratification).
+#    - Write manifest.parquet with chip_id, path, lat, lon, ndvi_mean; then run dataset.create_splits.
