@@ -41,8 +41,8 @@ We formulate the task as **cross-scale spatiotemporal regression**: given a mult
 ## 4. Steps
 
 * **Environment & Data Pipeline (`src/data_pipeline.py`)**
-  * Set up Microsoft Planetary Computer STAC access (`pystac-client`, `planetary-computer`).
-  * Extract, cloud-mask, co-register, and save `224 × 224` HLS chips and `14 × 14` `MCD43A3` BSA grids across the Mojave bounding box, skipping chips with >5% built-up, cropland or water cover per ESA WorldCover.
+  * Set up Microsoft Planetary Computer STAC access (`pystac-client`, `planetary-computer`) for HLS and WorldCover, and NASA Earthdata access (`earthaccess`) for MCD43A3.
+  * Extract, cloud-mask, co-register, and save `224 × 224` HLS chips and `14 × 14` `MCD43A3` BSA grids across the Mojave bounding box, skipping chips with >5% built-up, cropland, water or tree cover per ESA WorldCover.
   * Record mean chip NDVI in the manifest for stratification.
 * **Dataset, Spatial Splits & Baselines (`src/dataset.py`, `src/models.py`)**
   * Implement `0.25°` cell-based spatial splitting and PyTorch DataLoaders.

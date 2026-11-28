@@ -6,6 +6,7 @@ import numpy as np
 import torch
 from torch import nn
 
+# config name -> TerraTorch registry key
 BACKBONES = {"Prithvi-EO-2.0-300M-TL": "prithvi_eo_v2_300_tl"}
 
 # HLS bands in Prithvi pretraining order; the input tensor must use this channel order.
@@ -20,16 +21,17 @@ class SpatialAggregationDecoder(nn.Module):
     def __init__(self, embed_dim: int, num_frames: int, hidden_dim: int = 256, out_grid: int = 14):
         super().__init__()
         self.net = nn.Sequential(
-            nn.Conv2d(embed_dim * num_frames, hidden_dim, kernel_size=1),
+            nn.Conv2d(embed_dim * num_frames, hidden_dim, kernel_size=1),  # mixes the T timestamps
             nn.GELU(),
             nn.Conv2d(hidden_dim, hidden_dim, kernel_size=3, padding=1),
             nn.GELU(),
             nn.Dropout2d(0.1),
             nn.Conv2d(hidden_dim, 1, kernel_size=1),
-            nn.AdaptiveAvgPool2d(out_grid),
+            nn.AdaptiveAvgPool2d(out_grid),  # identity at 14x14; only matters if the token grid changes
         )
 
     def forward(self, feats: torch.Tensor) -> torch.Tensor:
+        """Regress albedo per cell; the sigmoid keeps it in [0, 1]."""
         return torch.sigmoid(self.net(feats).squeeze(1))
 
 
@@ -64,6 +66,7 @@ class PrithviAlbedoRegressor(nn.Module):
         self._set_trainable(lora_rank, lora_blocks)
 
     def _set_trainable(self, lora_rank: int, lora_blocks: int) -> None:
+        """Freeze the backbone; in LoRA mode, add adapters to the top blocks and train only those."""
         for p in self.backbone.parameters():
             p.requires_grad_(False)
         if self.fine_tune_mode == "frozen":
@@ -75,6 +78,7 @@ class PrithviAlbedoRegressor(nn.Module):
         from peft import LoraConfig
         from peft.mapping import inject_adapter_in_model
 
+        # attention and MLP linear layers of the last `lora_blocks` blocks
         pattern = rf"blocks\.({'|'.join(map(str, top))})\.(attn\.qkv|attn\.proj|mlp\.fc1|mlp\.fc2)"
         cfg = LoraConfig(r=lora_rank, lora_alpha=2 * lora_rank, lora_dropout=0.05, target_modules=pattern, bias="none")
         self.backbone = inject_adapter_in_model(cfg, self.backbone)
@@ -83,21 +87,25 @@ class PrithviAlbedoRegressor(nn.Module):
 
     @property
     def backbone_trainable(self) -> bool:
+        """True when the backbone has LoRA weights to train."""
         return any(p.requires_grad for p in self.backbone.parameters())
 
     def train(self, mode: bool = True):
+        """Standard train(), except a frozen backbone stays in eval mode."""
         super().train(mode)
         if mode and not self.backbone_trainable:
             self.backbone.eval()
         return self
 
     def trainable_parameter_groups(self) -> dict[str, list[nn.Parameter]]:
+        """Backbone and decoder parameters separately, so each can have its own learning rate."""
         return {
             "backbone": [p for p in self.backbone.parameters() if p.requires_grad],
             "decoder": [p for p in self.decoder.parameters() if p.requires_grad],
         }
 
     def count_parameters(self) -> dict[str, int]:
+        """Total and trainable parameter counts, for logging."""
         g = self.trainable_parameter_groups()
         return {
             "total": sum(p.numel() for p in self.parameters()),
@@ -106,8 +114,11 @@ class PrithviAlbedoRegressor(nn.Module):
         }
 
     def forward(self, x, temporal_coords=None, location_coords=None) -> torch.Tensor:
+        """HLS stack -> (B, 14, 14) albedo."""
+        # no autograd graph through the backbone when nothing in it trains
         with torch.set_grad_enabled(self.backbone_trainable and torch.is_grad_enabled()):
             feats = self.backbone.forward_features(x, temporal_coords, location_coords)
+            # last layer only: drop the cls token and fold time into channels -> (B, T*E, 14, 14)
             feats = self.backbone.prepare_features_for_image_model([feats[-1]])[0]
         return self.decoder(feats)
 
@@ -121,14 +132,17 @@ class TabularMLBaseline:
         self.model = RandomForestRegressor(n_estimators=n_estimators, max_depth=max_depth, random_state=random_state, n_jobs=-1)
 
     def fit(self, X: np.ndarray, y: np.ndarray):
+        """Fit on (n_cells, n_features) features and (n_cells,) albedo."""
         self.model.fit(X, y)
         return self
 
     def predict(self, X: np.ndarray) -> np.ndarray:
+        """Albedo per cell."""
         return self.model.predict(X)
 
 
 def build_model(config: dict):
+    """Build the Prithvi regressor or the random forest from the config."""
     m = config["model"]
     name = m.get("name", "prithvi")
     if name == "prithvi":
