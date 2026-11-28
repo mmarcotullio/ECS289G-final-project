@@ -1,6 +1,6 @@
 """Training loop for the Prithvi albedo regressor (frozen probe or LoRA fine-tuning).
 
-1. MaskedAlbedoLoss: Huber or MSE on the 14x14 grid, masked by MCD43A2 quality flags.
+1. MaskedAlbedoLoss: Huber loss on the 14x14 grid, masked by the MCD43A3 mandatory quality flag.
 2. Optimizer and scheduler: AdamW with differential learning rates for backbone vs. decoder
    (via model.trainable_parameter_groups()) and a cosine schedule with linear warmup.
 3. Loop: tracks train loss and validation masked RMSE/MAE/bias, saves best and last checkpoints,
@@ -36,11 +36,13 @@ logger = logging.getLogger("train")
 
 # ----------------------------------------------------------------------------- config
 def load_config(path: str | Path) -> dict[str, Any]:
+    """Read the YAML config."""
     with open(path) as f:
         return yaml.safe_load(f)
 
 
 def set_seed(seed: int) -> None:
+    """Seed Python, NumPy, and PyTorch."""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -49,6 +51,8 @@ def set_seed(seed: int) -> None:
 
 # ----------------------------------------------------------------------------- loss
 class MaskedAlbedoLoss(nn.Module):
+    """Huber loss averaged over the cells that have a good MODIS retrieval."""
+
     def __init__(self, kind: str = "masked_huber", huber_delta: float = 0.05):
         super().__init__()
         if kind != "masked_huber":
@@ -56,12 +60,14 @@ class MaskedAlbedoLoss(nn.Module):
         self.delta = huber_delta
 
     def forward(self, pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """Mean Huber loss over cells where mask == 1."""
         per = nn.functional.huber_loss(pred, target, reduction="none", delta=self.delta)
         return (per * mask).sum() / mask.sum().clamp(min=1.0)
 
 
 # ----------------------------------------------------------------------------- optimizer / scheduler
 def build_optimizer(model, tcfg: dict[str, Any]) -> torch.optim.Optimizer:
+    """AdamW with a higher rate for the new decoder than for the LoRA adapters."""
     groups = model.trainable_parameter_groups()
     param_groups = [{"params": groups["decoder"], "lr": float(tcfg["learning_rate_decoder"]), "name": "decoder"}]
     if groups["backbone"]:
@@ -72,11 +78,13 @@ def build_optimizer(model, tcfg: dict[str, Any]) -> torch.optim.Optimizer:
 
 
 def build_scheduler(optimizer, tcfg: dict[str, Any], steps_per_epoch: int):
+    """Linear warmup, then cosine decay to zero. Stepped once per batch."""
     total = max(1, int(tcfg["max_epochs"]) * steps_per_epoch)
     warmup = int(tcfg.get("warmup_epochs", 0)) * steps_per_epoch
     kind = tcfg.get("lr_scheduler", "cosine")
 
     def lr_lambda(step: int) -> float:
+        """Learning-rate multiplier at a given step."""
         if warmup > 0 and step < warmup:
             return (step + 1) / warmup
         if kind != "cosine":
@@ -89,6 +97,7 @@ def build_scheduler(optimizer, tcfg: dict[str, Any], steps_per_epoch: int):
 
 # ----------------------------------------------------------------------------- data
 def build_dataloaders(cfg: dict[str, Any], batch_size: int, num_workers: int):
+    """Train (with flips/rotations) and validation loaders from the manifest."""
     dcfg = cfg["data"]
     manifest, chips_root = dcfg["manifest_path"], dcfg.get("chips_dir")
     train_ds = AlbedoChipDataset(manifest, "train", chips_root, augment=True, seed=cfg["project"]["random_seed"])
@@ -100,12 +109,14 @@ def build_dataloaders(cfg: dict[str, Any], batch_size: int, num_workers: int):
 
 
 def _to_device(batch: dict[str, Any], device: torch.device) -> dict[str, Any]:
+    """Move the tensors in a batch to the device; leave chip ids alone."""
     return {k: (v.to(device, non_blocking=True) if torch.is_tensor(v) else v) for k, v in batch.items()}
 
 
 # ----------------------------------------------------------------------------- evaluation
 @torch.no_grad()
 def evaluate(model, loader, device, loss_fn, use_coords: bool, amp_dtype) -> dict[str, float]:
+    """Validation metrics pooled over all good cells, so batches with more masked cells do not count extra."""
     model.eval()
     sq = ab = bias = n = loss_sum = 0.0
     for batch in loader:
@@ -126,6 +137,7 @@ def evaluate(model, loader, device, loss_fn, use_coords: bool, amp_dtype) -> dic
 
 # ----------------------------------------------------------------------------- training
 def train(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    """Train one model, validating and checkpointing every epoch. Returns the run summary."""
     set_seed(cfg["project"]["random_seed"])
     tcfg = cfg["training"]
     device = torch.device(args.device if args.device else ("cuda" if torch.cuda.is_available() else "cpu"))
@@ -173,7 +185,7 @@ def train(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
             optimizer.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             if grad_clip > 0:
-                scaler.unscale_(optimizer)
+                scaler.unscale_(optimizer)  # clip on true gradient magnitudes
                 torch.nn.utils.clip_grad_norm_([p for g in optimizer.param_groups for p in g["params"]], grad_clip)
             scaler.step(optimizer)
             scaler.update()
@@ -194,7 +206,7 @@ def train(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
 
         state = {"epoch": epoch, "model": _trainable_state_dict(model), "config": cfg, "metrics": rec}
         torch.save(state, ckpt_dir / "last.pt")
-        if val["val_rmse"] < best_rmse:
+        if val["val_rmse"] < best_rmse:  # model selection on validation RMSE
             best_rmse, best_epoch = val["val_rmse"], epoch
             torch.save(state, ckpt_dir / "best.pt")
 
@@ -212,6 +224,7 @@ def _trainable_state_dict(model) -> dict[str, torch.Tensor]:
 
 
 def load_trained(model, ckpt_path: str | Path, strict: bool = False):
+    """Load a checkpoint into a freshly built model. Not strict, because the frozen backbone is not in the file."""
     state = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     missing, unexpected = model.load_state_dict(state["model"], strict=strict)
     return state
@@ -219,6 +232,7 @@ def load_trained(model, ckpt_path: str | Path, strict: bool = False):
 
 # ----------------------------------------------------------------------------- CLI
 def parse_args(argv=None) -> argparse.Namespace:
+    """Command-line flags; most override a config value."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default="configs/config.yaml")
     p.add_argument("--fine-tune-mode", choices=["frozen", "lora"], help="override model.fine_tune_mode")
@@ -235,6 +249,7 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 
 def apply_overrides(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    """Command-line flags take precedence over the YAML."""
     if args.fine_tune_mode:
         cfg["model"]["fine_tune_mode"] = args.fine_tune_mode
     if args.experiment_name:
@@ -253,6 +268,7 @@ def apply_overrides(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, 
 
 
 def main(argv=None) -> None:
+    """Load the config, apply overrides, and train."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", stream=sys.stdout)
     args = parse_args(argv)
     cfg = apply_overrides(load_config(args.config), args)

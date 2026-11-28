@@ -1,2 +1,1 @@
-# Package initialization for the desert vegetation albedo pipeline.
-# Expose top-level version metadata and shared constants.
+"""Prithvi-EO-2.0 albedo regression over the Mojave Desert."""

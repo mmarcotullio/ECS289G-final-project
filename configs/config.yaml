@@ -22,10 +22,19 @@ data:
   chip_size_px: 224               # 30m resolution -> 6720m footprint
   target_grid_px: 14              # ~480m/500m resolution -> 16x16 HLS pixels per cell
   target_bands: ["Albedo_BSA_shortwave"]
-  min_valid_quality_fraction: 0.75
+  utm_epsg: 32611                 # UTM zone 11N: the chip grid and all Mojave HLS tiles share this CRS
+  hls_max_cloud_cover: 60         # skip HLS scenes above this scene-level cloud cover (%)
+  hls_max_items_per_season: 8     # least-cloudy scenes used per seasonal median composite
+  hls_workers: 6                  # threads reading scenes within one composite
+  min_clear_fraction: 0.90        # drop a chip-year if any seasonal composite has fewer clear pixels than this
+  modis_dir: "data/raw/modis"
+  modis_tile: "h08v05"            # sinusoidal tile covering the whole Mojave bbox
+  modis_good_quality_values: [0]  # MCD43A3 mandatory QA: 0 = full BRDF inversion
+  modis_min_good_seasons: 3       # cell target = mean of good seasonal retrievals; needs at least this many
+  min_valid_quality_fraction: 0.75   # drop a chip if fewer than this share of its 196 cells have a usable target
   landcover_filter:               # ESA WorldCover (MPC collection "esa-worldcover"), used only to skip non-desert chips
-    excluded_classes: [50, 40, 80]   # 50 built-up, 40 cropland, 80 permanent water
-    max_excluded_fraction: 0.05      # skip chip if excluded classes cover more than this fraction
+    excluded_classes: [50, 40, 80, 10]   # 50 built-up, 40 cropland, 80 permanent water, 10 tree cover
+    max_excluded_fraction: 0.05          # skip chip if excluded classes together cover more than this fraction
   chips_dir: "data/chips"         # one .npz per chip (see src/dataset.py for the format)
   manifest_path: "data/chips/manifest.parquet"
 
@@ -50,13 +59,13 @@ model:
 training:
   batch_size: 16
   max_epochs: 30
-  learning_rate_decoder: 1.0e-3
-  learning_rate_backbone: 5.0e-5
+  learning_rate_decoder: 1.0e-3   # decoder head, trained from scratch
+  learning_rate_backbone: 5.0e-5  # LoRA adapters (unused when frozen)
   weight_decay: 0.05
   lr_scheduler: "cosine"          # with linear warmup
   warmup_epochs: 2
   loss_fn: "masked_huber"
-  huber_delta: 0.05
+  huber_delta: 0.05               # albedo units; larger errors are penalised linearly
   grad_clip: 1.0
   amp: true                       # bf16 if supported, else fp16 with loss scaling
   num_workers: 4
@@ -64,4 +73,4 @@ training:
 evaluation:
   bootstrap_iterations: 1000
   confidence_level: 0.95
-  target_rmse_improvement_pct: 10.0
+  target_rmse_improvement_pct: 10.0   # required RMSE reduction of the fine-tuned model over B1

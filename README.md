@@ -9,29 +9,29 @@ Can fine-tuning a geospatial foundation model (`Prithvi-EO-2.0`) using multi-tem
 There exists a knowledge gap in how vegetation structure and sparse canopy distribution impact surface albedo in desert ecosystems, which matters because desert vegetation is typically much darker than highly reflective bare soil, meaning that shrub encroachment or degradation drastically alters land-surface climate feedbacks in ways coarse models average out. We expect that fine-tuning a multi-temporal 30m geospatial foundation model (Prithvi-EO-2.0) on Harmonized Landsat Sentinel-2 (HLS) imagery to predict 500m MODIS Black-Sky Albedo will outperform traditional spectral-index baselines, because Prithvi's 3D spatiotemporal self-attention captures the fine-scale texture, shadow-casting, and spatial contrast of sparse desert vegetation that pixel-averaged reflectance indices miss. We will test this by evaluating spatially held-out chips in the Mojave Desert against MODIS MCD43A3 Black-Sky Albedo, and conclude we were wrong if the fine-tuned model fails to reduce root-mean-square error (RMSE) by at least 10% over a Random Forest baseline trained on summary spectral indices, or if spatial attribution maps show no coherent alignment with physical shrub/vegetation boundaries.
 
 ## Data Architecture
-To respect the spatial resolution and spectral pretraining distribution of `Prithvi-EO-2.0`, inputs and targets are paired across scales using Microsoft Planetary Computer STAC:
+To respect the spatial resolution and spectral pretraining distribution of `Prithvi-EO-2.0`, inputs and targets are paired across scales. HLS and WorldCover come from Microsoft Planetary Computer STAC; MCD43A3 comes from NASA LP DAAC (free Earthdata login required):
 
 1. **Model Inputs ($X$) — Harmonized Landsat Sentinel-2 (`HLS V2`, 30m):**
    * **Spectral Bands (6 bands in exact pretraining order):** Blue (`B02`), Green (`B03`), Red (`B04`), Narrow NIR (`B8A`), SWIR1 (`B11`), SWIR2 (`B12`) in surface reflectance.
    * **Temporal Dimension:** $T = 4$ seasonal composites to capture phenology and soil moisture variations.
    * **Patch Geometry:** `224 × 224` pixels at 30m (`6.72 km × 6.72 km` footprint).
-2. **Supervision Targets ($Y$) — `MODIS/061/MCD43A3` & `MCD43A2` (500m Daily 16-Day BRDF/Albedo):**
-   * **Target Variables:** Shortwave broadband Black-Sky Albedo (`Albedo_BSA_shortwave`).
-   * **Quality Masks:** Filtered using `BRDF_Albedo_Band_Mandatory_Quality_shortwave` from `MCD43A2`.
-   * **Spatial Alignment:** Each `224 × 224` 30m HLS chip maps onto a co-registered `14 × 14` grid of ~480m/500m albedo pixels.
+2. **Supervision Targets ($Y$) — `MODIS/061/MCD43A3` (500m Daily 16-Day BRDF/Albedo, tile h08v05):**
+   * **Target Variable:** Shortwave broadband Black-Sky Albedo (`Albedo_BSA_shortwave`), averaged over the four seasonal midpoints.
+   * **Quality Mask:** `BRDF_Albedo_Band_Mandatory_Quality_shortwave` (from the same product); a cell is kept if at least 3 of 4 seasonal retrievals are full BRDF inversions.
+   * **Spatial Alignment:** Each `224 × 224` 30m HLS chip maps onto a co-registered `14 × 14` grid of 480m cells, each sampled from the nearest ~463m MODIS pixel.
 3. **Study Area & Stratification:**
-   * **Region:** Mojave Desert bounding box (`-118.0, 33.7, -114.0, 37.0`). Chips with more than 5% built-up, cropland, or permanent-water cover per `ESA WorldCover` are excluded; WorldCover is used only for this filter.
+   * **Region:** Mojave Desert bounding box (`-118.0, 33.7, -114.0, 37.0`). Chips with more than 5% built-up, cropland, permanent-water, or tree cover per `ESA WorldCover` are excluded, which removes cities, farms, lakes, and the forested ranges on the box's edges; WorldCover is used only for this filter.
    * **Vegetation Fraction Proxy:** Mean chip NDVI from the HLS composites, used only for post-hoc error stratification (sparse vs. denser shrubland).
-   * **Spatial Splits:** Chips are grouped into `0.25°` cells (~25 km) and whole cells are assigned to train/val/test (70/15/15), so no test chip neighbours a training chip.
+   * **Spatial Splits:** Chips are grouped into `0.25°` cells (~25 km) and whole cells are assigned to train/val/test (70/15/15), so no test chip shares a cell with a training chip.
 
 ## Repository Structure
 * `configs/config.yaml`: Central configuration for the Mojave bounding box, land-cover filter, temporal windows, splits, model hyperparameters, and training settings.
-* `src/data_pipeline.py`: STAC-based extraction (Microsoft Planetary Computer), cloud/BRDF filtering, and co-registration for HLS V2 and MODIS MCD43A3/A2, WorldCover-based chip filtering; writes chips and the manifest.
+* `src/data_pipeline.py`: Builds the chip grid, filters chips with WorldCover, makes cloud-masked seasonal HLS composites (Planetary Computer), samples quality-screened MCD43A3 targets (LP DAAC), and writes the chips and manifest.
 * `src/dataset.py`: PyTorch Dataset for the 4D spatiotemporal chips, cell-based spatial splitting, and tabular features for the random forest.
 * `src/models.py`: Prithvi-EO-2.0 backbone wrapper (TerraTorch) with frozen or LoRA fine-tuning, spatial aggregation decoder, and the random forest baseline.
 * `src/train.py`: Training loop with quality-masked pixel loss and differential learning rates.
-* `src/evaluate.py`: Evaluation suite for Black-Sky albedo accuracy, NDVI-stratified errors, and bootstrap significance tests.
-* `src/interpret.py`: Spatial attribution (patch occlusion / Grad-CAM) linking 30m desert vegetation texture to 500m albedo anomalies.
+* `src/evaluate.py`: Evaluation suite for Black-Sky albedo accuracy, NDVI-stratified errors, and bootstrap significance tests (outline only so far).
+* `src/interpret.py`: Spatial attribution (patch occlusion / Grad-CAM) linking 30m desert vegetation texture to 500m albedo anomalies (outline only so far).
 
 ## Setup
 Requires Python 3.10+ (TerraTorch) and a CUDA GPU. The pinned torch build targets CUDA 12.6 wheels, which run on NVIDIA driver 525 or newer.
@@ -48,10 +48,25 @@ python -c "from src.models import PrithviAlbedoRegressor; PrithviAlbedoRegressor
 ```
 
 ## Running
-Train on real chips once `data/chips/manifest.parquet` exists (format in `src/dataset.py`):
+Build the dataset (the `modis` stage needs a NASA Earthdata login in `~/.netrc`, see `src/data_pipeline.py`):
+```bash
+python -m src.data_pipeline grid
+python -m src.data_pipeline hls --limit 1400 --parallel 12   # random subset of the 2,956 grid positions; --sites for six test sites, no flag for all
+python -m src.data_pipeline modis
+python -m src.data_pipeline manifest
+```
+
+Train once `data/chips/manifest.parquet` exists (chip format in `src/dataset.py`):
 ```bash
 python -m src.train --fine-tune-mode frozen --experiment-name b2_frozen   # Baseline B2
 python -m src.train --fine-tune-mode lora   --experiment-name prithvi_lora  # fine-tuned
 ```
 
 Metrics are written to `outputs/<experiment>/metrics.jsonl` and checkpoints to `checkpoints/<experiment>/`. Run `python -m src.train --help` for all overrides.
+
+`data/`, `checkpoints/` and `outputs/` are not tracked in git. To skip the data build, copy those three folders into the repo root from someone who has them. Checkpoints hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
+
+## Status
+* **Dataset:** 1,400 sampled grid positions give 1,480 chips for 2022 and 2023 after the land-cover, cloud, and albedo-quality filters (1,063 train / 228 val / 189 test across 201 cells).
+* **Trained:** B2 (frozen probe) and the LoRA model, 30 epochs each. Best validation RMSE is 0.0066 for both (single seed); the test split has not been evaluated.
+* **Not implemented yet:** the B1 random forest training script, `src/evaluate.py`, and `src/interpret.py`.

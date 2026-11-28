@@ -12,11 +12,12 @@
 
 Chip file format (one .npz per chip, written by data_pipeline.py):
     hls             float32 (6, T, 224, 224)  HLS surface reflectance scaled by 10000 (raw HLS ints)
-    albedo          float32 (14, 14)          MCD43A3 Albedo_BSA_shortwave, 0..1
-    qa_mask         uint8   (14, 14)          1 = good BRDF inversion, 0 = poor/missing
+    albedo          float32 (14, 14)          MCD43A3 Albedo_BSA_shortwave, 0..1, mean of the good seasonal retrievals
+    qa_mask         uint8   (14, 14)          1 = enough full BRDF inversions to trust the cell, 0 = ignore
     temporal_coords float32 (T, 2)            [year, day_of_year] per composite
     location_coords float32 (2,)              [lat, lon] of chip centre
-Manifest (parquet): columns chip_id, path, lat, lon, ndvi_mean, split.
+    ndvi_mean, clear_fraction, wc_fractions   chip NDVI, worst seasonal clear-pixel share, WorldCover class shares
+Manifest (parquet): columns chip_id, path, lat, lon, year, ndvi_mean, qa_fraction, clear_fraction, split.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ def create_splits(manifest, cell_size_deg: float = 0.25, ratios=(0.70, 0.15, 0.1
     """Add a `split` column by assigning whole lat/lon cells to train/val/test."""
     cells = (np.floor(manifest["lat"] / cell_size_deg).astype(int).astype(str) + "_"
              + np.floor(manifest["lon"] / cell_size_deg).astype(int).astype(str))
+    # shuffle cells rather than chips, so neighbouring chips land in the same split
     unique = np.array(sorted(cells.unique()))
     np.random.default_rng(seed).shuffle(unique)
     n = len(unique)
@@ -84,6 +86,7 @@ class AlbedoChipDataset(Dataset):
         import pandas as pd
 
         self.manifest = pd.read_parquet(manifest_path)
+        # chip paths in the manifest are relative to its own folder unless chips_root says otherwise
         if "split" in self.manifest.columns:
             self.manifest = self.manifest[self.manifest["split"] == split].reset_index(drop=True)
         self.chips_root = Path(chips_root) if chips_root is not None else Path(manifest_path).parent
@@ -91,9 +94,11 @@ class AlbedoChipDataset(Dataset):
         self.rng = np.random.default_rng(seed)
 
     def __len__(self) -> int:
+        """Number of chips in this split."""
         return len(self.manifest)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        """Load one chip: normalized input, target, mask, and coordinates."""
         row = self.manifest.iloc[idx]
         path = Path(row["path"])
         if not path.is_absolute():
@@ -128,6 +133,7 @@ class TabularFeatureExtractor:
 
     @staticmethod
     def feature_names() -> list[str]:
+        """Column names, in the order __call__ returns them."""
         bands = ["blue", "green", "red", "nir", "swir1", "swir2"]
         return [f"{b}_mean" for b in bands] + [f"{b}_std" for b in bands] + ["ndvi", "savi", "evi", "lat", "lon"]
 
@@ -137,9 +143,9 @@ class TabularFeatureExtractor:
         tmean = hls.mean(1)  # (6, H, W) temporal mean
         H = tmean.shape[-1]
         blk = H // self.grid_px
-        blocks = tmean.reshape(6, self.grid_px, blk, self.grid_px, blk)
+        blocks = tmean.reshape(6, self.grid_px, blk, self.grid_px, blk)  # one 16x16 block per target cell
         means = blocks.mean((2, 4))  # (6, G, G)
-        stds = blocks.std((2, 4))
+        stds = blocks.std((2, 4))  # within-cell spread, a rough texture measure
         blue, red, nir = means[0], means[2], means[3]
         ndvi = (nir - red) / (nir + red + 1e-6)
         savi = (1 + self.savi_l) * (nir - red) / (nir + red + self.savi_l + 1e-6)

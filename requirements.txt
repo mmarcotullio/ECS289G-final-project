@@ -9,9 +9,10 @@ peft
 huggingface_hub
 pystac-client
 planetary-computer
+earthaccess
+pyhdf
+pyproj
 rasterio
-rioxarray
-xarray
 numpy
 pandas
 pyarrow
