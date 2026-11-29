@@ -33,8 +33,8 @@ We formulate the task as **cross-scale spatiotemporal regression**: given a mult
    * Stratify errors across quartiles of mean chip NDVI (from the HLS composites) to test performance in highly sparse vs. denser shrubland.
 4. **Statistical Significance & Uncertainty:**
    * Cell-bootstrapped 95% confidence intervals and paired Wilcoxon signed-rank tests.
-5. **Physical Interpretability:**
-   * Spatial attribution mapping to verify that high-attribution areas align with physical vegetation structures (shrubs, woody encroachment boundaries) rather than bare soil artifacts.
+5. **Exploratory Attribution:**
+   * Patch-occlusion maps for the frozen and fine-tuned models, compared against 30m NDVI. Supporting figures only; not part of the hypothesis test.
 
 ---
 
@@ -53,6 +53,6 @@ We formulate the task as **cross-scale spatiotemporal regression**: given a mult
 * **Comprehensive Evaluation (`src/evaluate.py`)**
   * Run evaluation on the spatial test set, stratifying by mean chip NDVI.
 * **Pattern Attribution & Error Analysis (`src/interpret.py`)**
-  * Generate spatial attribution maps focusing on sparse vegetation textures.
+  * Generate exploratory occlusion maps for B2 and the fine-tuned model and compare them with NDVI.
 * **Synthesis & Reporting**
   * Compile results and explicitly evaluate against the hypothesis falsification criteria.
