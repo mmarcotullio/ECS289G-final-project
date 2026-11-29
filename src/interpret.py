@@ -1,9 +1,10 @@
 # ==============================================================================
-# Spatial Attribution & Vegetation Pattern Verification
+# Exploratory Spatial Attribution
 # ==============================================================================
-# 1. Multi-Scale Spatial Attribution:
-#    - Implement patch occlusion / Grad-CAM to produce 30m-resolution attribution maps.
+# 1. Patch Occlusion:
+#    - Mask small regions of the input and record the change in predicted albedo, for both
+#      B2 (frozen) and the fine-tuned model.
 #
-# 2. Physical Structure Alignment Check:
-#    - Correlate attribution strength against 30m physical vegetation structures (e.g., shrub boundaries vs. bare soil).
-#    - Verify the hypothesis that the model relies on actual vegetation patterns to predict desert albedo anomalies.
+# 2. Comparison with Vegetation:
+#    - Compare occlusion maps against 30m NDVI from the same chips.
+#    - Supporting figures only; the hypothesis is tested on accuracy in src/evaluate.py.
