@@ -34,9 +34,28 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.evaluate import label, load_config, load_prithvi, pick_device, spatial_cell
+from src.evaluate import label as base_label
+from src.evaluate import load_config, load_prithvi, pick_device, spatial_cell
 
 logger = logging.getLogger("ensemble")
+
+# readable names for the experiment runs (src.evaluate.MODEL_STYLE covers the original models)
+RUN_LABELS = {
+    "lora_lr5e-4_rep": "LoRA, LR 5e-4, replicate pad",
+    "lora_lr5e-4_rep_refl": "LoRA, LR 5e-4, pad + reflectance",
+    "lora_lr5e-4_rep_e50": "LoRA, LR 5e-4, pad, 50 ep",
+    "lora_lr5e-4_rep_deep3_e50": "LoRA, 3-layer head, seed 42",
+    "lora_lr5e-4_rep_deep3_e50_s1": "LoRA, 3-layer head, seed 1",
+    "lora_lr5e-4_rep_deep3_e50_s2": "LoRA, 3-layer head, seed 2",
+    "lora_lr5e-4_rep_unet_e50": "LoRA, UNet (BatchNorm)",
+    "lora_lr5e-4_rep_unetgn_e50": "LoRA, UNet (GroupNorm)",
+    "lora_lr5e-4_rep_unetgn_lrd3e-4_e50": "LoRA, UNet (GroupNorm, decoder LR 3e-4)",
+}
+
+
+def label(name: str) -> str:
+    """Readable run name."""
+    return RUN_LABELS.get(name) or base_label(name)
 
 SPLITS = ("val", "test")
 

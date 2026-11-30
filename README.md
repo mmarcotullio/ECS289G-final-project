@@ -74,22 +74,8 @@ Evaluate on the spatial test split, then make the exploratory occlusion maps. Bo
 ```bash
 python -m src.evaluate all        # Prithvi predictions (cached per model) + metrics, CIs, tests, figures
 python -m src.interpret           # 1 chip per NDVI quartile, 32px patches; --patch-px 56 is faster
-python -m src.figures            # extra report figures from the saved predictions (study area, per-chip comparisons, error breakdown)
 ```
 Results go to `outputs/evaluation/` (`summary.md` with paste-ready tables and the hypothesis verdict, CSVs, `figures/`) and `outputs/interpret/`.
-
-### Decoder experiments, test-time augmentation and ensembles
-The original LoRA adapters barely moved at `learning_rate_backbone: 5e-5`, so the follow-up runs use 5e-4 and try
-decoder changes. `train.py` takes `--decoder-padding`, `--reflectance-skip`, `--decoder-depth`, `--decoder-type unet`,
-`--decoder-norm` and `--seed` (all documented in `configs/config.yaml`; the defaults reproduce the original head, so
-older checkpoints load unchanged). The exact runs are in `scripts/run_head_experiments.sh`:
-```bash
-bash scripts/run_head_experiments.sh                               # 9 runs, ~22 min each on one GPU
-python -m src.evaluate all --config configs/experiments.yaml       # -> outputs/evaluation_experiments/
-python -m src.ensemble all --config configs/experiments.yaml       # TTA + ensembles -> outputs/ensemble/summary.md
-```
-`src.ensemble` predicts every run plainly and with 8-way flip/rotation test-time augmentation (TTA), picks the best
-ensemble on val, and reports it on test with the same cell bootstrap as `src.evaluate`.
 
 `data/`, `checkpoints/` and `outputs/` are not tracked in git. To skip the data build, copy those three folders into the repo root from someone who has them. Checkpoints hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
 

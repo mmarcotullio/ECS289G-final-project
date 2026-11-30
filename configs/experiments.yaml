@@ -3,6 +3,7 @@
 #   python -m src.evaluate all --config configs/experiments.yaml   -> outputs/evaluation_experiments/
 #   python -m src.ensemble all --config configs/experiments.yaml   -> outputs/ensemble/
 # src.evaluate compares the LAST entry of prithvi_experiments with B1 and the FIRST (B2), so keep that order.
+# Decoder keys (model section; defaults reproduce the original head) are listed in EXPERIMENTS.md.
 # Runs (checkpoints/<name>/best.pt):
 #   lora_lr5e-4_rep                      replicate padding, 30 epochs
 #   lora_lr5e-4_rep_refl                 + block-averaged reflectances into the head, 30 epochs
