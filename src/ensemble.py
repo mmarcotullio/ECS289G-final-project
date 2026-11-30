@@ -44,9 +44,9 @@ RUN_LABELS = {
     "lora_lr5e-4_rep": "LoRA, LR 5e-4, replicate pad",
     "lora_lr5e-4_rep_refl": "LoRA, LR 5e-4, pad + reflectance",
     "lora_lr5e-4_rep_e50": "LoRA, LR 5e-4, pad, 50 ep",
-    "final_method/lora_lr5e-4_rep_deep3_e50": "LoRA, 3-layer head, seed 42",
-    "final_method/lora_lr5e-4_rep_deep3_e50_s1": "LoRA, 3-layer head, seed 1",
-    "final_method/lora_lr5e-4_rep_deep3_e50_s2": "LoRA, 3-layer head, seed 2",
+    "final_LoRA_method/lora_lr5e-4_rep_deep3_e50": "LoRA, 3-layer head, seed 42",
+    "final_LoRA_method/lora_lr5e-4_rep_deep3_e50_s1": "LoRA, 3-layer head, seed 1",
+    "final_LoRA_method/lora_lr5e-4_rep_deep3_e50_s2": "LoRA, 3-layer head, seed 2",
     "lora_lr5e-4_rep_unet_e50": "LoRA, UNet (BatchNorm)",
     "lora_lr5e-4_rep_unetgn_e50": "LoRA, UNet (GroupNorm)",
     "lora_lr5e-4_rep_unetgn_lrd3e-4_e50": "LoRA, UNet (GroupNorm, decoder LR 3e-4)",
@@ -84,7 +84,7 @@ def predict_run(cfg: dict, exp: str, out_dir: Path, device, batch_size: int, num
     from src.dataset import AlbedoChipDataset
 
     out_path = out_dir / f"{exp}.npz"
-    out_path.parent.mkdir(parents=True, exist_ok=True)  # names like final_method/<run> are subfolders
+    out_path.parent.mkdir(parents=True, exist_ok=True)  # names like final_LoRA_method/<run> are subfolders
     ckpt = Path(cfg["project"].get("checkpoint_dir", "checkpoints")) / exp / "best.pt"
     if out_path.exists():
         logger.info("%s: predictions exist, skipping", exp)

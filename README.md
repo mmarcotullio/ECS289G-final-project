@@ -61,11 +61,11 @@ python -m src.data_pipeline manifest
 
 Train once `data/chips/manifest.parquet` exists (chip format in `src/dataset.py`):
 ```bash
-python -m src.train --fine-tune-mode frozen --experiment-name b2_frozen   # Baseline B2
-python -m src.train --fine-tune-mode lora   --experiment-name prithvi_lora  # fine-tuned
+python -m src.train --fine-tune-mode frozen --epochs 50 --experiment-name final_baseline/b2_frozen_deep3_e50                    # Baseline B2
+python -m src.train --fine-tune-mode lora --lr-backbone 5e-4 --epochs 50 --experiment-name final_LoRA_method/lora_lr5e-4_rep_deep3_e50   # fine-tuned
 ```
 
-Metrics are written to `outputs/<experiment>/metrics.jsonl` and checkpoints to `checkpoints/<experiment>/`. Run `python -m src.train --help` for all overrides.
+Metrics are written to `outputs/<experiment>/metrics.jsonl` and checkpoints to `checkpoints/<experiment>/`. Both use the three-layer decoder set in `configs/config.yaml`; add `--seed 1` and `--seed 2` for the other two seeds. Run `python -m src.train --help` for all overrides.
 
 Baseline B1 (random forest) and the reference predictors (train-set mean, OLS on the six band means, and the fixed Liang 2001 narrow-to-broadband formula). This needs no GPU and takes a few minutes on a laptop:
 ```bash
@@ -86,7 +86,7 @@ python -m src.interpret           # 1 chip per NDVI quartile, 32px patches; --pa
 ```
 Results go to `outputs/evaluation/` (`summary.md` with the result tables and the hypothesis verdict, CSVs, `figures/`) and `outputs/interpret/`.
 
-`data/` and `outputs/` are not tracked in git; to skip the data build, copy `data/` into the repo root from someone who has it. All trained checkpoints are in `checkpoints/` (the final model in `checkpoints/final_method/`). They hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
+`data/` and `outputs/` are not tracked in git; to skip the data build, copy `data/` into the repo root from someone who has it. All trained checkpoints are in `checkpoints/` (the final model in `checkpoints/final_LoRA_method/`). They hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
 
 ## Results
 The dataset has 1,480 chips for 2022 and 2023, from 1,400 randomly sampled grid positions plus three hand-picked test sites, after the land-cover, cloud, and albedo-quality filters. They are split 1,063 train / 228 val / 189 test across 201 spatial cells.
@@ -103,4 +103,4 @@ Test-split results for the runs in `configs/config.yaml` (35,290 good cells; 95%
 * LoRA reduces RMSE by 43.5% over B1 (CI 38.4% to 48.5%), so the 10% criterion is met.
 * LoRA's 0.7% gain over B2 (CI -0.9% to 2.0%) is not distinguishable from zero.
 
-The fine-tuned model used in the report is the 3-layer-head LoRA run with backbone learning rate 5e-4 and 50 epochs, over three seeds (`final_method/lora_lr5e-4_rep_deep3_e50*`). It is defined in `EXPERIMENTS.md` and evaluated with `configs/experiments.yaml`. Its three checkpoints are in `checkpoints/final_method/`; the other experiment runs are in `checkpoints/`, and `scripts/run_head_experiments.sh` retrains all of them.
+The fine-tuned model used in the report is the 3-layer-head LoRA run with backbone learning rate 5e-4 and 50 epochs, over three seeds (`final_LoRA_method/lora_lr5e-4_rep_deep3_e50*`). It is defined in `EXPERIMENTS.md` and evaluated with `configs/experiments.yaml`. Its three checkpoints are in `checkpoints/final_LoRA_method/`; the other experiment runs are in `checkpoints/`, and `scripts/run_head_experiments.sh` retrains all of them.

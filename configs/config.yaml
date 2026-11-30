@@ -49,6 +49,8 @@ model:
   lora_rank: 16
   lora_blocks: 4                  # top-N transformer blocks (of 24) that receive LoRA adapters
   decoder_hidden_dim: 256
+  decoder_depth: 3                # 3x3 conv layers in the head, same for B2 and the fine-tuned model
+  decoder_padding_mode: replicate # repeat edge values at the chip border instead of padding with zeros
   random_forest:                  # Baseline B1
     n_estimators: 500
     max_depth: null

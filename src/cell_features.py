@@ -57,14 +57,15 @@ def load_test_cells(cfg: dict, cache: Path | None = None, rebuild: bool = False)
 
     ens_dir = Path(cfg["ensemble"].get("output_dir", "outputs/ensemble"))
     seeds = list(cfg["ensemble"]["seed_group"])
-    runs = {r: np.load(ens_dir / f"{r}.npz") for r in ["b2_frozen"] + seeds}
-    ids = runs["b2_frozen"]["test_chip_id"]
-    y = runs["b2_frozen"]["test_y"]
-    good = runs["b2_frozen"]["test_mask"] == 1
+    frozen = cfg["ensemble"].get("frozen_run", "b2_frozen")
+    runs = {r: np.load(ens_dir / f"{r}.npz") for r in [frozen] + seeds}
+    ids = runs[frozen]["test_chip_id"]
+    y = runs[frozen]["test_y"]
+    good = runs[frozen]["test_mask"] == 1
     for r in seeds:
         if not (runs[r]["test_chip_id"] == ids).all():
-            raise RuntimeError(f"{r}: chip order differs from b2_frozen")
-    se_b2 = (runs["b2_frozen"]["test_plain"] - y) ** 2
+            raise RuntimeError(f"{r}: chip order differs from {frozen}")
+    se_b2 = (runs[frozen]["test_plain"] - y) ** 2
     se_tuned = np.mean([(runs[r]["test_plain"] - y) ** 2 for r in seeds], axis=0)
 
     rf = pd.read_parquet(out_root / cfg["evaluation"].get("rf_experiment", "b1_rf") / "predictions.parquet")
