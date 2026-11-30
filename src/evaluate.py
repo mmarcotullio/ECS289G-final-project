@@ -45,11 +45,16 @@ MODEL_STYLE = {
     "ref_linear": ("Linear on 6 bands", "#5b5b5b"),
     "ref_liang": ("Liang (2001) formula", "#8f8f8f"),
     "ref_mean": ("Train-set mean", "#bdbdbd"),
-    # LoRA experiments (configs/experiments.yaml)
+    # decoder / learning-rate experiments (configs/experiments.yaml)
     "lora_lr5e-4_rep": ("LoRA, LR 5e-4, replicate pad", "#e84393"),
     "lora_lr5e-4_rep_refl": ("LoRA, LR 5e-4, pad + reflectance", "#d63031"),
     "lora_lr5e-4_rep_e50": ("LoRA, LR 5e-4, pad, 50 ep", "#6c5ce7"),
     "lora_lr5e-4_rep_deep3_e50": ("LoRA, LR 5e-4, pad, 3-layer head, 50 ep", "#2d3436"),
+    "lora_lr5e-4_rep_deep3_e50_s1": ("LoRA, 3-layer head, seed 1", "#636e72"),
+    "lora_lr5e-4_rep_deep3_e50_s2": ("LoRA, 3-layer head, seed 2", "#b2bec3"),
+    "lora_lr5e-4_rep_unet_e50": ("LoRA, UNet (BatchNorm)", "#0984e3"),
+    "lora_lr5e-4_rep_unetgn_e50": ("LoRA, UNet (GroupNorm)", "#74b9ff"),
+    "lora_lr5e-4_rep_unetgn_lrd3e-4_e50": ("LoRA, UNet (GroupNorm, decoder LR 3e-4)", "#00cec9"),
 }
 PRIMARY = ["b1_rf", "b2_frozen", "prithvi_lora"]
 

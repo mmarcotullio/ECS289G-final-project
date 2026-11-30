@@ -1,6 +1,18 @@
-# Same as config.yaml, but evaluates the LoRA head/learning-rate experiments as well and writes to
-# outputs/evaluation_experiments/ so the main results in outputs/evaluation/ are untouched.
-#   python -m src.evaluate all --config configs/experiments.yaml --splits val test
+# Config for the decoder / learning-rate experiments and the TTA ensemble (scripts/run_head_experiments.sh).
+# Identical to config.yaml except the `evaluation` lists and the `ensemble` section below.
+#   python -m src.evaluate all --config configs/experiments.yaml   -> outputs/evaluation_experiments/
+#   python -m src.ensemble all --config configs/experiments.yaml   -> outputs/ensemble/
+# src.evaluate compares the LAST entry of prithvi_experiments with B1 and the FIRST (B2), so keep that order.
+# Runs (checkpoints/<name>/best.pt):
+#   lora_lr5e-4_rep                      replicate padding, 30 epochs
+#   lora_lr5e-4_rep_refl                 + block-averaged reflectances into the head, 30 epochs
+#   lora_lr5e-4_rep_e50                  replicate padding, 50 epochs
+#   lora_lr5e-4_rep_unet_e50             UNet decoder (BatchNorm), 50 epochs
+#   lora_lr5e-4_rep_unetgn_e50           UNet decoder (GroupNorm), 50 epochs
+#   lora_lr5e-4_rep_unetgn_lrd3e-4_e50   UNet decoder (GroupNorm), decoder LR 3e-4, 50 epochs
+#   lora_lr5e-4_rep_deep3_e50_s1         3-layer head, seed 1
+#   lora_lr5e-4_rep_deep3_e50_s2         3-layer head, seed 2
+#   lora_lr5e-4_rep_deep3_e50            3-layer head, seed 42
 project:
   random_seed: 42
   experiment_name: prithvi_lora
@@ -102,9 +114,40 @@ evaluation:
   - lora_lr5e-4_rep
   - lora_lr5e-4_rep_refl
   - lora_lr5e-4_rep_e50
+  - lora_lr5e-4_rep_unet_e50
+  - lora_lr5e-4_rep_unetgn_e50
+  - lora_lr5e-4_rep_unetgn_lrd3e-4_e50
+  - lora_lr5e-4_rep_deep3_e50_s1
+  - lora_lr5e-4_rep_deep3_e50_s2
   - lora_lr5e-4_rep_deep3_e50
   rf_experiment: b1_rf
   reference_experiments:
   - ref_mean
   - ref_linear
   - ref_liang
+ensemble:
+  output_dir: outputs/ensemble
+  members:
+  - b2_frozen
+  - prithvi_lora
+  - lora_lr5e-4_rep
+  - lora_lr5e-4_rep_refl
+  - lora_lr5e-4_rep_e50
+  - lora_lr5e-4_rep_unet_e50
+  - lora_lr5e-4_rep_unetgn_e50
+  - lora_lr5e-4_rep_unetgn_lrd3e-4_e50
+  - lora_lr5e-4_rep_deep3_e50_s1
+  - lora_lr5e-4_rep_deep3_e50_s2
+  - lora_lr5e-4_rep_deep3_e50
+  seed_group:
+  - lora_lr5e-4_rep_deep3_e50
+  - lora_lr5e-4_rep_deep3_e50_s1
+  - lora_lr5e-4_rep_deep3_e50_s2
+  unet_group:
+  - lora_lr5e-4_rep_unet_e50
+  - lora_lr5e-4_rep_unetgn_e50
+  - lora_lr5e-4_rep_unetgn_lrd3e-4_e50
+  compare_to:
+  - b2_frozen
+  - prithvi_lora
+  - lora_lr5e-4_rep_deep3_e50

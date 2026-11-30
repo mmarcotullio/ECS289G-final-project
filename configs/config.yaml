@@ -52,6 +52,12 @@ model:
   lora_rank: 16
   lora_blocks: 4                  # top-N transformer blocks (of 24) that receive LoRA adapters
   decoder_hidden_dim: 256
+  decoder_type: "conv"            # "conv" = head on the last block; "unet" = multi-level UNet (blocks in unet_layers)
+  decoder_depth: 1                # conv head: number of 3x3 conv layers
+  decoder_padding_mode: "zeros"   # conv/UNet 3x3 padding; "replicate" avoids zeros at chip edges
+  reflectance_skip: false         # conv head: also feed block-averaged input reflectances
+  decoder_norm: "batch"           # UNet only: "batch" or "group" (GroupNorm)
+  unet_layers: [5, 11, 17, 23]    # UNet only: transformer blocks used as the 4 feature levels
   random_forest:                  # Baseline B1
     n_estimators: 500
     max_depth: null
