@@ -43,11 +43,17 @@ class SpatialAggregationDecoder(nn.Module):
         return torch.sigmoid(self.net(feats).squeeze(1))
 
 
-def _conv_block(c_in: int, c_out: int, padding_mode: str) -> nn.Sequential:
-    """Two 3x3 conv + BatchNorm + GELU layers (one UNet stage)."""
+def _conv_block(c_in: int, c_out: int, padding_mode: str, norm: str = "batch") -> nn.Sequential:
+    """Two 3x3 conv + norm + GELU layers (one UNet stage).
+
+    norm: "batch" (BatchNorm) or "group" (GroupNorm, 32 groups; independent of batch size, so eval matches training).
+    """
+    def norm_layer(c: int) -> nn.Module:
+        return nn.BatchNorm2d(c) if norm == "batch" else nn.GroupNorm(32, c)
+
     return nn.Sequential(
-        nn.Conv2d(c_in, c_out, 3, padding=1, padding_mode=padding_mode, bias=False), nn.BatchNorm2d(c_out), nn.GELU(),
-        nn.Conv2d(c_out, c_out, 3, padding=1, padding_mode=padding_mode, bias=False), nn.BatchNorm2d(c_out), nn.GELU(),
+        nn.Conv2d(c_in, c_out, 3, padding=1, padding_mode=padding_mode, bias=False), norm_layer(c_out), nn.GELU(),
+        nn.Conv2d(c_out, c_out, 3, padding=1, padding_mode=padding_mode, bias=False), norm_layer(c_out), nn.GELU(),
     )
 
 
@@ -61,8 +67,10 @@ class UNetAggregationDecoder(nn.Module):
     """
 
     def __init__(self, embed_dim: int, num_frames: int, n_levels: int = 4, hidden_dim: int = 256,
-                 out_grid: int = 14, padding_mode: str = "zeros"):
+                 out_grid: int = 14, padding_mode: str = "zeros", norm: str = "batch"):
         super().__init__()
+        if norm not in ("batch", "group"):
+            raise ValueError(f"norm must be 'batch' or 'group', got {norm!r}")
         if n_levels != 4:
             raise ValueError("the UNet decoder expects exactly 4 feature levels")
         c = hidden_dim
@@ -74,9 +82,9 @@ class UNetAggregationDecoder(nn.Module):
             nn.Identity(),
             nn.MaxPool2d(2),
         ])
-        self.bottom = _conv_block(c, c, padding_mode)
+        self.bottom = _conv_block(c, c, padding_mode, norm)
         self.up = nn.ModuleList(nn.ConvTranspose2d(c, c, 2, stride=2) for _ in range(3))
-        self.merge = nn.ModuleList(_conv_block(2 * c, c, padding_mode) for _ in range(3))
+        self.merge = nn.ModuleList(_conv_block(2 * c, c, padding_mode, norm) for _ in range(3))
         self.head = nn.Sequential(nn.Dropout2d(0.1), nn.Conv2d(c, 1, 1))
         self.out_grid = out_grid
 
@@ -114,6 +122,7 @@ class PrithviAlbedoRegressor(nn.Module):
         decoder_depth: int = 1,
         decoder_type: str = "conv",
         unet_layers: tuple[int, ...] = (5, 11, 17, 23),
+        decoder_norm: str = "batch",
     ):
         super().__init__()
         if fine_tune_mode not in FINE_TUNE_MODES:
@@ -135,7 +144,8 @@ class PrithviAlbedoRegressor(nn.Module):
         )
         if decoder_type == "unet":
             self.decoder = UNetAggregationDecoder(self.backbone.embed_dim, num_frames, len(self.unet_layers),
-                                                  decoder_hidden_dim, out_grid, padding_mode=decoder_padding_mode)
+                                                  decoder_hidden_dim, out_grid, padding_mode=decoder_padding_mode,
+                                                  norm=decoder_norm)
         else:
             # reflectance skip: 6 bands x T seasons, averaged over each 16x16 block -> one value per target cell
             extra = len(HLS_BANDS) * num_frames if reflectance_skip else 0
@@ -263,6 +273,7 @@ def build_model(config: dict):
             decoder_depth=int(m.get("decoder_depth", 1)),
             decoder_type=m.get("decoder_type", "conv"),
             unet_layers=tuple(m.get("unet_layers", (5, 11, 17, 23))),
+            decoder_norm=m.get("decoder_norm", "batch"),
         )
     if name == "tabular_rf":
         rf = m["random_forest"]

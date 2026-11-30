@@ -248,6 +248,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--decoder-depth", type=int, help="override model.decoder_depth (number of 3x3 conv layers, default 1)")
     p.add_argument("--decoder-type", choices=["conv", "unet"],
                    help="override model.decoder_type (conv = original head on the last block; unet = multi-level UNet)")
+    p.add_argument("--decoder-norm", choices=["batch", "group"],
+                   help="override model.decoder_norm (UNet decoder only; group = GroupNorm, batch-size independent)")
     p.add_argument("--seed", type=int, help="override project.random_seed (init, shuffling, augmentation; splits are fixed by the manifest)")
     p.add_argument("--num-workers", type=int)
     p.add_argument("--device", help="cuda, cuda:1, or cpu (default: auto)")
@@ -282,6 +284,8 @@ def apply_overrides(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, 
         cfg["project"]["random_seed"] = args.seed
     if args.decoder_type:
         cfg["model"]["decoder_type"] = args.decoder_type
+    if args.decoder_norm:
+        cfg["model"]["decoder_norm"] = args.decoder_norm
     return cfg
 
 
