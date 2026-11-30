@@ -33,6 +33,7 @@ To respect the spatial resolution and spectral pretraining distribution of `Prit
 * `src/train_rf.py`: Baseline B1 (random forest on per-cell spectral summary features) and reference predictors; writes per-cell predictions.
 * `src/evaluate.py`: Test-set evaluation: RMSE/MAE/MBE/R², NDVI-quartile stratification, cluster-bootstrap CIs over 0.25° cells, paired Wilcoxon tests on per-chip MSE, the 10% hypothesis check, and report figures.
 * `src/interpret.py`: Exploratory spatial attribution (patch occlusion) comparing where the frozen and fine-tuned models look against 30m NDVI and reflectance.
+* `src/ensemble.py`, `src/figures.py`, `src/cell_features.py`, `scripts/`, `configs/experiments.yaml`: Follow-up decoder and learning-rate experiments, test-time augmentation, ensembles, and extra report figures. See `EXPERIMENTS.md`.
 
 ## Setup
 Requires Python 3.10+ (TerraTorch) and a CUDA GPU. The pinned torch build targets CUDA 12.6 wheels, which run on NVIDIA driver 525 or newer.
@@ -87,6 +88,6 @@ Results go to `outputs/evaluation/` (`summary.md` with paste-ready tables and th
 `data/`, `checkpoints/` and `outputs/` are not tracked in git. To skip the data build, copy those three folders into the repo root from someone who has them. Checkpoints hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
 
 ## Status
-* **Dataset:** 1,400 sampled grid positions give 1,480 chips for 2022 and 2023 after the land-cover, cloud, and albedo-quality filters (1,063 train / 228 val / 189 test across 201 cells).
-* **Trained:** B2 (frozen probe) and the LoRA model, 30 epochs each. Best validation RMSE is 0.0066 for both (single seed); the test split has not been evaluated.
-* **Implemented, tested on synthetic chips, not yet run on the real data:** `src/train_rf.py` (B1), `src/evaluate.py`, `src/interpret.py`.
+* **Dataset:** 1,400 sampled grid positions (plus three hand-picked test sites) give 1,480 chips for 2022 and 2023 after the land-cover, cloud, and albedo-quality filters (1,063 train / 228 val / 189 test across 201 cells).
+* **Baseline runs (`configs/config.yaml`), test split:** RMSE is 0.0129 for B1 (random forest), 0.0123 for the seasonal random forest, 0.0074 for B2 (frozen Prithvi), and 0.0073 for the original LoRA run. LoRA reduces RMSE by 43.5% over B1 (95% CI 38.4% to 48.5%), so the 10% criterion is met; its 0.7% gain over B2 (CI -0.9% to 2.0%) is not distinguishable from zero.
+* **Headline fine-tuned model:** the 3-layer-head LoRA run with backbone learning rate 5e-4 and 50 epochs, three seeds (`lora_lr5e-4_rep_deep3_e50*`). It is defined in `EXPERIMENTS.md` and evaluated with `configs/experiments.yaml`. Only the `b2_frozen` and `prithvi_lora` checkpoints are in the repo; the experiment checkpoints have to be retrained with `scripts/run_head_experiments.sh` or copied from whoever ran them.
