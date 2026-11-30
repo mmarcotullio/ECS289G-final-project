@@ -30,3 +30,13 @@ python -m src.evaluate all --config configs/experiments.yaml       # -> outputs/
 python -m src.ensemble all --config configs/experiments.yaml       # -> outputs/ensemble/summary.md
 python -m src.figures                                              # -> outputs/evaluation/figures_extra/
 ```
+
+## Vegetation structure figures
+`src/cell_features.py` builds a per-cell test table (30 m NDVI mean and patchiness, brightness, albedo, and the
+squared errors of B1, B2 and the tuned 3-layer head averaged over its seeds) and a cluster-bootstrap binned gain.
+It needs `outputs/ensemble/*.npz` from `src.ensemble predict`.
+```bash
+python scripts/fig_gain_vs_patchiness.py          # gain vs within-cell NDVI std: B2 vs B1, and tuned vs B2
+python scripts/fig_tuned_gain_vs_brightness.py    # tuned vs B2 by brightness, with error spread and bias
+```
+Both write to `outputs/evaluation/figures_extra/`.
