@@ -70,6 +70,13 @@ Baseline B1 (random forest) and the reference predictors (train-set mean, OLS on
 python -m src.train_rf            # add --tune to pick min_samples_leaf/max_features on val; --n-estimators 200 if memory is tight
 ```
 
+To compare whether preserving seasonal information helps a random forest, run both variants with the same settings:
+```bash
+python -m src.train_rf --n-estimators 100 --n-jobs 4
+python -m src.train_rf --seasonal --n-estimators 100 --n-jobs 4
+```
+The seasonal forest extracts band means, standard deviations, NDVI, SAVI, and EVI for each of the four seasons and includes chip latitude and longitude once (62 features). It writes to `outputs/b1_rf_seasonal/` and is included in the report when its predictions are available. The 10% RMSE criterion still uses the original B1.
+
 Evaluate on the spatial test split, then make the exploratory occlusion maps. Both run on CPU, Apple-silicon GPU (`--device mps`) or CUDA:
 ```bash
 python -m src.evaluate all        # Prithvi predictions (cached per model) + metrics, CIs, tests, figures

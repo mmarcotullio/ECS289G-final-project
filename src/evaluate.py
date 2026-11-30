@@ -40,6 +40,7 @@ logger = logging.getLogger("evaluate")
 # display name and colour per experiment (colour follows the model in every figure)
 MODEL_STYLE = {
     "b1_rf": ("B1 Random forest", "#257de0"),
+    "b1_rf_seasonal": ("Seasonal random forest", "#7b58a8"),
     "b2_frozen": ("B2 Frozen Prithvi", "#f47230"),
     "prithvi_lora": ("Prithvi + LoRA", "#00b894"),
     "ref_linear": ("Linear on 6 bands", "#5b5b5b"),
@@ -478,14 +479,20 @@ def report(cfg: dict, args: argparse.Namespace) -> dict[str, Any]:
     target_pct = float(ecfg.get("target_rmse_improvement_pct", 10.0))
     seed = int(cfg["project"]["random_seed"])
     rf_exp = ecfg.get("rf_experiment", "b1_rf")
+    seasonal_rf = ecfg.get("seasonal_rf_experiment", "b1_rf_seasonal")
     prithvi = list(ecfg.get("prithvi_experiments", ["b2_frozen", "prithvi_lora"]))
     refs = list(ecfg.get("reference_experiments", ["ref_mean", "ref_linear", "ref_liang"]))
     out_dir = Path(cfg["project"]["output_dir"]) / ecfg.get("output_subdir", "evaluation")
     fig_dir = out_dir / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
 
-    df, models = load_predictions(cfg, [rf_exp] + prithvi + refs)
-    main_models = [m for m in [rf_exp] + prithvi if m in models]
+    forests = [rf_exp]
+    if seasonal_rf and seasonal_rf != rf_exp:
+        path = Path(cfg["project"]["output_dir"]) / seasonal_rf / "predictions.parquet"
+        if path.exists():
+            forests.append(seasonal_rf)
+    df, models = load_predictions(cfg, forests + prithvi + refs)
+    main_models = [m for m in forests + prithvi if m in models]
     logger.info("test set: %d good cells, %d chips, %d spatial cells; models: %s",
                 len(df), df["chip_id"].nunique(), df["cell"].nunique(), models)
 
@@ -522,7 +529,10 @@ def report(cfg: dict, args: argparse.Namespace) -> dict[str, Any]:
     pairs = []
     lora = prithvi[-1] if prithvi else None
     frozen = prithvi[0] if len(prithvi) > 1 else None
-    for a, b in [(lora, rf_exp), (lora, frozen), (frozen, rf_exp), (rf_exp, "ref_linear"), (lora, "ref_linear")]:
+    comparisons = [(lora, rf_exp), (lora, frozen), (frozen, rf_exp), (rf_exp, "ref_linear"), (lora, "ref_linear")]
+    if seasonal_rf in forests[1:]:
+        comparisons.extend([(seasonal_rf, rf_exp), (lora, seasonal_rf)])
+    for a, b in comparisons:
         if a in models and b in models and a != b:
             pairs.append(compare(df, boot, a, b, level, chip))
     # per-quartile LoRA vs B1 (is any gain concentrated in greener chips?)
@@ -550,7 +560,7 @@ def report(cfg: dict, args: argparse.Namespace) -> dict[str, Any]:
         }
 
     # figures
-    order = [m for m in [rf_exp] + prithvi + refs if m in models]
+    order = [m for m in forests + prithvi + refs if m in models]
     b1_rmse = overall.set_index("model")["rmse"].get(rf_exp)
     fig_rmse_bars(overall, b1_rmse * (1 - target_pct / 100) if b1_rmse else None, fig_dir / "rmse_by_model.png")
     fig_ndvi_quartiles(strat, [m for m in order if m in main_models + ["ref_linear"]], fig_dir / "rmse_by_ndvi_quartile.png")
@@ -608,7 +618,7 @@ def write_markdown(s: dict, strat: pd.DataFrame, path: Path, target_pct: float) 
         L += ["\n## Hypothesis check\n",
               f"Criterion: {h['criterion']}. Observed reduction {h['rmse_reduction_pct']:+.1f}% "
               f"(CI {h['ci'][0]:+.1f}% to {h['ci'][1]:+.1f}%) → **{met}**."]
-    path.write_text("\n".join(L) + "\n")
+    path.write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
 # ============================================================================= CLI

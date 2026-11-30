@@ -125,32 +125,43 @@ class AlbedoChipDataset(Dataset):
 
 
 class TabularFeatureExtractor:
-    """Baseline B1 features: per 16x16 block band means/stds, NDVI, SAVI, EVI, lat/lon."""
+    """Per-cell band means/stds and vegetation indices, plus chip coordinates."""
+
+    SEASONS = ("winter", "spring", "summer", "autumn")
 
     def __init__(self, grid_px: int = 14, savi_l: float = 0.5):
         self.grid_px = grid_px
         self.savi_l = savi_l
 
     @staticmethod
-    def feature_names() -> list[str]:
+    def feature_names(seasonal: bool = False) -> list[str]:
         """Column names, in the order __call__ returns them."""
         bands = ["blue", "green", "red", "nir", "swir1", "swir2"]
-        return [f"{b}_mean" for b in bands] + [f"{b}_std" for b in bands] + ["ndvi", "savi", "evi", "lat", "lon"]
+        spectral = [f"{b}_mean" for b in bands] + [f"{b}_std" for b in bands] + ["ndvi", "savi", "evi"]
+        if seasonal:
+            spectral = [f"{season}_{name}" for season in TabularFeatureExtractor.SEASONS for name in spectral]
+        return spectral + ["lat", "lon"]
 
-    def __call__(self, hls: np.ndarray, location: np.ndarray) -> np.ndarray:
+    def __call__(self, hls: np.ndarray, location: np.ndarray, seasonal: bool = False) -> np.ndarray:
         """hls (6, T, H, W) raw ints; returns (grid_px*grid_px, n_features)."""
         hls = hls.astype(np.float32) / 10000.0
-        tmean = hls.mean(1)  # (6, H, W) temporal mean
-        H = tmean.shape[-1]
-        blk = H // self.grid_px
-        blocks = tmean.reshape(6, self.grid_px, blk, self.grid_px, blk)  # one 16x16 block per target cell
+        if seasonal:
+            if hls.shape[1] != len(self.SEASONS):
+                raise ValueError("seasonal features require four HLS frames ordered winter through autumn")
+            spectral = np.concatenate([self._spectral_features(frame) for frame in hls.transpose(1, 0, 2, 3)])
+        else:
+            spectral = self._spectral_features(hls.mean(1))
+        coords = np.broadcast_to(np.asarray(location, dtype=spectral.dtype)[:, None], (2, self.grid_px**2))
+        return np.concatenate([spectral, coords]).T
+
+    def _spectral_features(self, hls: np.ndarray) -> np.ndarray:
+        blk = hls.shape[-1] // self.grid_px
+        blocks = hls.reshape(6, self.grid_px, blk, self.grid_px, blk)  # one 16x16 block per target cell
         means = blocks.mean((2, 4))  # (6, G, G)
         stds = blocks.std((2, 4))  # within-cell spread, a rough texture measure
         blue, red, nir = means[0], means[2], means[3]
         ndvi = (nir - red) / (nir + red + 1e-6)
         savi = (1 + self.savi_l) * (nir - red) / (nir + red + self.savi_l + 1e-6)
         evi = 2.5 * (nir - red) / (nir + 6 * red - 7.5 * blue + 1 + 1e-6)
-        lat = np.full_like(ndvi, location[0])
-        lon = np.full_like(ndvi, location[1])
-        feats = np.concatenate([means, stds, ndvi[None], savi[None], evi[None], lat[None], lon[None]], axis=0)
-        return feats.reshape(feats.shape[0], -1).T
+        feats = np.concatenate([means, stds, ndvi[None], savi[None], evi[None]], axis=0)
+        return feats.reshape(feats.shape[0], -1)
