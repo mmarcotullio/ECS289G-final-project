@@ -10,7 +10,7 @@ The fine-tuned model is the three-seed group in configs/experiments.yaml (ensemb
 error is averaged over the seeds, so every number is for a typical single run, not for an ensemble.
 Intervals are 95% cluster bootstraps over the 0.25 deg spatial cells.
 
-Needs outputs/ensemble/<run>.npz for b2_frozen, prithvi_lora and the seed group (python -m src.ensemble
+Needs outputs/ensemble/<run>.npz for the frozen run (ensemble.frozen_run), prithvi_lora and the seed group (python -m src.ensemble
 predict) and the random forest predictions (python -m src.train_rf, and --seasonal).
 
 Usage (repo root):
@@ -51,12 +51,13 @@ def load_cells(cfg: dict) -> tuple[pd.DataFrame, list[str]]:
     out_root = Path(cfg["project"]["output_dir"])
     ens_dir = Path(cfg["ensemble"].get("output_dir", "outputs/ensemble"))
     seeds = list(cfg["ensemble"]["seed_group"])
-    runs = {r: np.load(ens_dir / f"{r}.npz") for r in ["b2_frozen", "prithvi_lora"] + seeds}
-    ref = runs["b2_frozen"]
+    frozen = cfg["ensemble"].get("frozen_run", "b2_frozen")
+    runs = {r: np.load(ens_dir / f"{r}.npz") for r in [frozen, "prithvi_lora"] + seeds}
+    ref = runs[frozen]
     ids, y, good = ref["test_chip_id"], ref["test_y"], ref["test_mask"] == 1
     for name, r in runs.items():
         if not (r["test_chip_id"] == ids).all():
-            raise RuntimeError(f"{name}: chip order differs from b2_frozen")
+            raise RuntimeError(f"{name}: chip order differs from {frozen}")
 
     err = {B2: ref["test_plain"] - y, LORA: runs["prithvi_lora"]["test_plain"] - y}
     seed_keys = [f"seed{i}" for i in range(len(seeds))]
@@ -290,7 +291,7 @@ def fig_examples(cfg: dict, df: pd.DataFrame, path: Path) -> None:
     ens_dir = Path(cfg["ensemble"].get("output_dir", "outputs/ensemble"))
     man = pd.read_parquet(d["manifest_path"]).set_index("chip_id")
     chips_root = Path(d.get("chips_dir") or Path(d["manifest_path"]).parent)
-    b2 = np.load(ens_dir / "b2_frozen.npz")
+    b2 = np.load(ens_dir / f"{cfg['ensemble'].get('frozen_run', 'b2_frozen')}.npz")
     # a map needs one real run, so use the seed with the lowest validation RMSE (not the seed mean)
     seeds = {s: np.load(ens_dir / f"{s}.npz") for s in cfg["ensemble"]["seed_group"]}
     val_rmse = {s: float(np.sqrt(((r["val_plain"] - r["val_y"]) ** 2)[r["val_mask"] == 1].mean())) for s, r in seeds.items()}

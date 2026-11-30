@@ -4,14 +4,15 @@ Follow-up work on top of the main pipeline in README.md. The original LoRA adapt
 `learning_rate_backbone: 5e-5`, so these runs use 5e-4 and try decoder changes.
 
 ## Code
-* `src/models.py` / `src/train.py`: decoder options, all off by default so the original checkpoints load unchanged.
+* `src/models.py` / `src/train.py`: decoder options. Checkpoints store their own settings, so the original one-layer checkpoints still load;
+  `configs/config.yaml` now sets the three-layer head with replicate padding for new runs.
   Set them in the config (`model:` section) or with `train.py` flags:
 
   | config key | flag | values |
   |---|---|---|
   | `decoder_type` | `--decoder-type` | `conv` (head on the last block, default) or `unet` (multi-level UNet) |
-  | `decoder_depth` | `--decoder-depth` | conv head: number of 3x3 conv layers (default 1) |
-  | `decoder_padding_mode` | `--decoder-padding` | `zeros` (default), `replicate`, `reflect` |
+  | `decoder_depth` | `--decoder-depth` | conv head: number of 3x3 conv layers (1 = original head; config default 3) |
+  | `decoder_padding_mode` | `--decoder-padding` | `zeros` (original), `replicate` (config default), `reflect` |
   | `reflectance_skip` | `--reflectance-skip` | conv head: also feed block-averaged input reflectances |
   | `decoder_norm` | `--decoder-norm` | UNet only: `batch` (default) or `group` |
   | `unet_layers` | – | UNet only: transformer blocks used as feature levels (default `[5, 11, 17, 23]`) |
