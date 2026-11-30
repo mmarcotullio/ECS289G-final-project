@@ -1,0 +1,1 @@
+**Figure 5. Study area.** The yellow box marks the Mojave Desert study area (33.7–37.0°N, 114.0–118.0°W), which spans southeastern California, southern Nevada, and the western edge of Arizona. All training, validation, and test chips are sampled from inside it. Background: NASA Blue Marble satellite composite (NASA GIBS). State and country borders: Natural Earth.
