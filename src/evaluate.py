@@ -45,6 +45,11 @@ MODEL_STYLE = {
     "ref_linear": ("Linear on 6 bands", "#5b5b5b"),
     "ref_liang": ("Liang (2001) formula", "#8f8f8f"),
     "ref_mean": ("Train-set mean", "#bdbdbd"),
+    # LoRA experiments (configs/experiments.yaml)
+    "lora_lr5e-4_rep": ("LoRA, LR 5e-4, replicate pad", "#e84393"),
+    "lora_lr5e-4_rep_refl": ("LoRA, LR 5e-4, pad + reflectance", "#d63031"),
+    "lora_lr5e-4_rep_e50": ("LoRA, LR 5e-4, pad, 50 ep", "#6c5ce7"),
+    "lora_lr5e-4_rep_deep3_e50": ("LoRA, LR 5e-4, pad, 3-layer head, 50 ep", "#2d3436"),
 }
 PRIMARY = ["b1_rf", "b2_frozen", "prithvi_lora"]
 

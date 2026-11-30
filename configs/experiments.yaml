@@ -1,0 +1,110 @@
+# Same as config.yaml, but evaluates the LoRA head/learning-rate experiments as well and writes to
+# outputs/evaluation_experiments/ so the main results in outputs/evaluation/ are untouched.
+#   python -m src.evaluate all --config configs/experiments.yaml --splits val test
+project:
+  random_seed: 42
+  experiment_name: prithvi_lora
+  output_dir: outputs
+  checkpoint_dir: checkpoints
+region_and_time:
+  study_area_bbox:
+  - -118.0
+  - 33.7
+  - -114.0
+  - 37.0
+  years:
+  - 2022
+  - 2023
+  seasonal_windows:
+  - - 12-01
+    - 02-28
+  - - 03-01
+    - 05-31
+  - - 06-01
+    - 08-31
+  - - 09-01
+    - 11-30
+data:
+  stac_catalog: https://planetarycomputer.microsoft.com/api/stac/v1
+  hls_bands:
+  - Blue
+  - Green
+  - Red
+  - Narrow_NIR
+  - SWIR1
+  - SWIR2
+  chip_size_px: 224
+  target_grid_px: 14
+  target_bands:
+  - Albedo_BSA_shortwave
+  utm_epsg: 32611
+  hls_max_cloud_cover: 60
+  hls_max_items_per_season: 8
+  hls_workers: 6
+  min_clear_fraction: 0.9
+  modis_dir: data/raw/modis
+  modis_tile: h08v05
+  modis_good_quality_values:
+  - 0
+  modis_min_good_seasons: 3
+  min_valid_quality_fraction: 0.75
+  landcover_filter:
+    excluded_classes:
+    - 50
+    - 40
+    - 80
+    - 10
+    max_excluded_fraction: 0.05
+  chips_dir: data/chips
+  manifest_path: data/chips/manifest.parquet
+splitting:
+  cell_size_deg: 0.25
+  split_ratios:
+    train: 0.7
+    val: 0.15
+    test: 0.15
+model:
+  name: prithvi
+  backbone_name: Prithvi-EO-2.0-300M-TL
+  pretrained: true
+  num_timestamps: 4
+  use_temporal_location_metadata: true
+  fine_tune_mode: lora
+  lora_rank: 16
+  lora_blocks: 4
+  decoder_hidden_dim: 256
+  random_forest:
+    n_estimators: 500
+    max_depth: null
+    min_samples_leaf: 5
+    max_features: 1.0
+training:
+  batch_size: 16
+  max_epochs: 30
+  learning_rate_decoder: 0.001
+  learning_rate_backbone: 5.0e-05
+  weight_decay: 0.05
+  lr_scheduler: cosine
+  warmup_epochs: 2
+  loss_fn: masked_huber
+  huber_delta: 0.05
+  grad_clip: 1.0
+  amp: true
+  num_workers: 4
+evaluation:
+  bootstrap_iterations: 1000
+  confidence_level: 0.95
+  target_rmse_improvement_pct: 10.0
+  output_subdir: evaluation_experiments
+  prithvi_experiments:
+  - b2_frozen
+  - prithvi_lora
+  - lora_lr5e-4_rep
+  - lora_lr5e-4_rep_refl
+  - lora_lr5e-4_rep_e50
+  - lora_lr5e-4_rep_deep3_e50
+  rf_experiment: b1_rf
+  reference_experiments:
+  - ref_mean
+  - ref_linear
+  - ref_liang

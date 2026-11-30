@@ -16,19 +16,27 @@ FINE_TUNE_MODES = ("frozen", "lora")
 
 
 class SpatialAggregationDecoder(nn.Module):
-    """(B, T*E, 14, 14) token map -> (B, 14, 14) albedo in [0, 1]."""
+    """(B, T*E [+ extra], 14, 14) token map -> (B, 14, 14) albedo in [0, 1].
 
-    def __init__(self, embed_dim: int, num_frames: int, hidden_dim: int = 256, out_grid: int = 14):
+    padding_mode: padding of the 3x3 conv ("zeros" = original; "replicate" avoids zeros at the chip edge).
+    extra_channels: channels appended to the token map (e.g. block-averaged input reflectances).
+    depth: number of 3x3 conv layers (1 = original; each extra layer widens the view by one cell per side).
+    """
+
+    def __init__(self, embed_dim: int, num_frames: int, hidden_dim: int = 256, out_grid: int = 14,
+                 padding_mode: str = "zeros", extra_channels: int = 0, depth: int = 1):
         super().__init__()
-        self.net = nn.Sequential(
-            nn.Conv2d(embed_dim * num_frames, hidden_dim, kernel_size=1),  # mixes the T timestamps
-            nn.GELU(),
-            nn.Conv2d(hidden_dim, hidden_dim, kernel_size=3, padding=1),
-            nn.GELU(),
+        layers = [nn.Conv2d(embed_dim * num_frames + extra_channels, hidden_dim, kernel_size=1),  # mixes the T timestamps
+                  nn.GELU()]
+        for _ in range(depth):
+            layers += [nn.Conv2d(hidden_dim, hidden_dim, kernel_size=3, padding=1, padding_mode=padding_mode), nn.GELU()]
+        layers += [
             nn.Dropout2d(0.1),
             nn.Conv2d(hidden_dim, 1, kernel_size=1),
             nn.AdaptiveAvgPool2d(out_grid),  # identity at 14x14; only matters if the token grid changes
-        )
+        ]
+        # with depth=1 this is the original layer list, so older checkpoints keep their parameter names
+        self.net = nn.Sequential(*layers)
 
     def forward(self, feats: torch.Tensor) -> torch.Tensor:
         """Regress albedo per cell; the sigmoid keeps it in [0, 1]."""
@@ -51,18 +59,27 @@ class PrithviAlbedoRegressor(nn.Module):
         decoder_hidden_dim: int = 256,
         out_grid: int = 14,
         pretrained: bool = True,
+        decoder_padding_mode: str = "zeros",
+        reflectance_skip: bool = False,
+        decoder_depth: int = 1,
     ):
         super().__init__()
         if fine_tune_mode not in FINE_TUNE_MODES:
             raise ValueError(f"fine_tune_mode must be one of {FINE_TUNE_MODES}, got {fine_tune_mode!r}")
         self.fine_tune_mode = fine_tune_mode
+        self.reflectance_skip = reflectance_skip
+        self.out_grid = out_grid
 
         from terratorch import BACKBONE_REGISTRY
 
         self.backbone = BACKBONE_REGISTRY.build(
             BACKBONES.get(backbone_name, backbone_name), pretrained=pretrained, num_frames=num_frames, bands=HLS_BANDS
         )
-        self.decoder = SpatialAggregationDecoder(self.backbone.embed_dim, num_frames, decoder_hidden_dim, out_grid)
+        # reflectance skip: 6 bands x T seasons, averaged over each 16x16 block -> one value per target cell
+        extra = len(HLS_BANDS) * num_frames if reflectance_skip else 0
+        self.decoder = SpatialAggregationDecoder(self.backbone.embed_dim, num_frames, decoder_hidden_dim, out_grid,
+                                                 padding_mode=decoder_padding_mode, extra_channels=extra,
+                                                 depth=decoder_depth)
         self._set_trainable(lora_rank, lora_blocks)
 
     def _set_trainable(self, lora_rank: int, lora_blocks: int) -> None:
@@ -120,6 +137,11 @@ class PrithviAlbedoRegressor(nn.Module):
             feats = self.backbone.forward_features(x, temporal_coords, location_coords)
             # last layer only: drop the cls token and fold time into channels -> (B, T*E, 14, 14)
             feats = self.backbone.prepare_features_for_image_model([feats[-1]])[0]
+        if self.reflectance_skip:
+            # normalized reflectance averaged per target cell: (B, 6, T, H, W) -> (B, 6*T, 14, 14)
+            b, c, t, h, w = x.shape
+            refl = nn.functional.adaptive_avg_pool2d(x.reshape(b, c * t, h, w), self.out_grid)
+            feats = torch.cat([feats, refl.to(feats.dtype)], dim=1)
         return self.decoder(feats)
 
 
@@ -167,6 +189,10 @@ def build_model(config: dict):
             decoder_hidden_dim=m["decoder_hidden_dim"],
             out_grid=config["data"]["target_grid_px"],
             pretrained=m.get("pretrained", True),
+            # defaults reproduce the original head, so older checkpoints rebuild unchanged
+            decoder_padding_mode=m.get("decoder_padding_mode", "zeros"),
+            reflectance_skip=bool(m.get("reflectance_skip", False)),
+            decoder_depth=int(m.get("decoder_depth", 1)),
         )
     if name == "tabular_rf":
         rf = m["random_forest"]
