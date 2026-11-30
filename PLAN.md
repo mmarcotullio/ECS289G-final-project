@@ -50,7 +50,7 @@ We formulate the task as **cross-scale spatiotemporal regression**: given a mult
 * **Prithvi-EO-2.0 Integration & Fine-Tuning (`src/models.py`, `src/train.py`)**
   * Load `Prithvi-EO-2.0-300M-TL`, attach the spatial aggregation decoder.
   * Train **B2 (frozen Prithvi probe)** and **fine-tuned Prithvi-EO-2.0 (LoRA)**.
-* **Comprehensive Evaluation (`src/evaluate.py`)**
+* **Evaluation (`src/evaluate.py`)**
   * Run evaluation on the spatial test set, stratifying by mean chip NDVI.
 * **Pattern Attribution & Error Analysis (`src/interpret.py`)**
   * Generate exploratory occlusion maps for B2 and the fine-tuned model and compare them with NDVI.

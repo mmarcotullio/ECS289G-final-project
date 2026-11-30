@@ -8,7 +8,8 @@
    - Loads the 14x14 Black-Sky albedo target, quality mask, and time/location coordinates.
    - Applies synchronized flips/rotations to inputs and targets during training.
 
-3. TabularFeatureExtractor (Baseline B1): per-cell band means/stds, NDVI, SAVI, EVI, lat/lon.
+3. TabularFeatureExtractor (random forest baselines): per-cell band means/stds, NDVI, SAVI, EVI, lat/lon,
+   from the four-season mean or from each season separately.
 
 Chip file format (one .npz per chip, written by data_pipeline.py):
     hls             float32 (6, T, 224, 224)  HLS surface reflectance scaled by 10000 (raw HLS ints)
@@ -155,6 +156,7 @@ class TabularFeatureExtractor:
         return np.concatenate([spectral, coords]).T
 
     def _spectral_features(self, hls: np.ndarray) -> np.ndarray:
+        """(6, H, W) reflectance -> (15, n_cells): band means, band stds, NDVI, SAVI, EVI."""
         blk = hls.shape[-1] // self.grid_px
         blocks = hls.reshape(6, self.grid_px, blk, self.grid_px, blk)  # one 16x16 block per target cell
         means = blocks.mean((2, 4))  # (6, G, G)

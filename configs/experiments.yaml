@@ -38,18 +38,8 @@ region_and_time:
   - - 09-01
     - 11-30
 data:
-  stac_catalog: https://planetarycomputer.microsoft.com/api/stac/v1
-  hls_bands:
-  - Blue
-  - Green
-  - Red
-  - Narrow_NIR
-  - SWIR1
-  - SWIR2
   chip_size_px: 224
   target_grid_px: 14
-  target_bands:
-  - Albedo_BSA_shortwave
   utm_epsg: 32611
   hls_max_cloud_cover: 60
   hls_max_items_per_season: 8

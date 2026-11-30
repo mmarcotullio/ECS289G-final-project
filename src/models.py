@@ -49,6 +49,7 @@ def _conv_block(c_in: int, c_out: int, padding_mode: str, norm: str = "batch") -
     norm: "batch" (BatchNorm) or "group" (GroupNorm, 32 groups; independent of batch size, so eval matches training).
     """
     def norm_layer(c: int) -> nn.Module:
+        """BatchNorm or GroupNorm for c channels."""
         return nn.BatchNorm2d(c) if norm == "batch" else nn.GroupNorm(32, c)
 
     return nn.Sequential(

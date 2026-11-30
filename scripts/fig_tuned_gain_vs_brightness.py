@@ -45,6 +45,7 @@ def error_stats(cells: pd.DataFrame, cfg: dict, var: str, n_bins: int) -> pd.Dat
 
 
 def main(argv=None):
+    """Build the cell table and draw both panels."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default=str(ROOT / "configs/experiments.yaml"))
     p.add_argument("--bins", type=int, default=8)
