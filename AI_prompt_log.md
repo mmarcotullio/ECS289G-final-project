@@ -23,3 +23,4 @@ Required acknowledgment format (at time of submission):
     5. "Monitor the training runs and let me know if there are any causes for alarm in the output."
     6. "Check the code for legibility and add comments to the new functions." — final cleanup of the code above.
     7. "Combine the results in to a single .md for easy comparison"
+    8. "Write a script to create a figure which compares gain vs NDVI patchiness, and write a script for a figure which shows the improvement in the fine-tuned head on brightness." — Claude wrote src/cell_features.py, scripts/fig_gain_vs_patchiness.py and scripts/fig_tuned_gain_vs_brightness.py.
