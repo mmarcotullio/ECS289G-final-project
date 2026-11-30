@@ -30,8 +30,9 @@ To respect the spatial resolution and spectral pretraining distribution of `Prit
 * `src/dataset.py`: PyTorch Dataset for the 4D spatiotemporal chips, cell-based spatial splitting, and tabular features for the random forest.
 * `src/models.py`: Prithvi-EO-2.0 backbone wrapper (TerraTorch) with frozen or LoRA fine-tuning, spatial aggregation decoder, and the random forest baseline.
 * `src/train.py`: Training loop with quality-masked pixel loss and differential learning rates.
-* `src/evaluate.py`: Evaluation suite for Black-Sky albedo accuracy, NDVI-stratified errors, and bootstrap significance tests (outline only so far).
-* `src/interpret.py`: Exploratory spatial attribution (patch occlusion) comparing where the frozen and fine-tuned models look against 30m NDVI (outline only so far).
+* `src/train_rf.py`: Baseline B1 (random forest on per-cell spectral summary features) and reference predictors; writes per-cell predictions.
+* `src/evaluate.py`: Test-set evaluation: RMSE/MAE/MBE/R², NDVI-quartile stratification, cluster-bootstrap CIs over 0.25° cells, paired Wilcoxon tests on per-chip MSE, the 10% hypothesis check, and report figures.
+* `src/interpret.py`: Exploratory spatial attribution (patch occlusion) comparing where the frozen and fine-tuned models look against 30m NDVI and reflectance.
 
 ## Setup
 Requires Python 3.10+ (TerraTorch) and a CUDA GPU. The pinned torch build targets CUDA 12.6 wheels, which run on NVIDIA driver 525 or newer.
@@ -64,9 +65,21 @@ python -m src.train --fine-tune-mode lora   --experiment-name prithvi_lora  # fi
 
 Metrics are written to `outputs/<experiment>/metrics.jsonl` and checkpoints to `checkpoints/<experiment>/`. Run `python -m src.train --help` for all overrides.
 
+Baseline B1 (random forest) and the reference predictors (train-set mean, OLS on the six band means, and the fixed Liang 2001 narrow-to-broadband formula). This needs no GPU and takes a few minutes on a laptop:
+```bash
+python -m src.train_rf            # add --tune to pick min_samples_leaf/max_features on val; --n-estimators 200 if memory is tight
+```
+
+Evaluate on the spatial test split, then make the exploratory occlusion maps. Both run on CPU, Apple-silicon GPU (`--device mps`) or CUDA:
+```bash
+python -m src.evaluate all        # Prithvi predictions (cached per model) + metrics, CIs, tests, figures
+python -m src.interpret           # 1 chip per NDVI quartile, 32px patches; --patch-px 56 is faster
+```
+Results go to `outputs/evaluation/` (`summary.md` with paste-ready tables and the hypothesis verdict, CSVs, `figures/`) and `outputs/interpret/`.
+
 `data/`, `checkpoints/` and `outputs/` are not tracked in git. To skip the data build, copy those three folders into the repo root from someone who has them. Checkpoints hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
 
 ## Status
 * **Dataset:** 1,400 sampled grid positions give 1,480 chips for 2022 and 2023 after the land-cover, cloud, and albedo-quality filters (1,063 train / 228 val / 189 test across 201 cells).
 * **Trained:** B2 (frozen probe) and the LoRA model, 30 epochs each. Best validation RMSE is 0.0066 for both (single seed); the test split has not been evaluated.
-* **Not implemented yet:** the B1 random forest training script, `src/evaluate.py`, and `src/interpret.py`.
+* **Implemented, tested on synthetic chips, not yet run on the real data:** `src/train_rf.py` (B1), `src/evaluate.py`, `src/interpret.py`.
