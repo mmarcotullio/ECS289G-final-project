@@ -74,6 +74,7 @@ Evaluate on the spatial test split, then make the exploratory occlusion maps. Bo
 ```bash
 python -m src.evaluate all        # Prithvi predictions (cached per model) + metrics, CIs, tests, figures
 python -m src.interpret           # 1 chip per NDVI quartile, 32px patches; --patch-px 56 is faster
+python -m src.figures            # extra report figures from the saved predictions (study area, per-chip comparisons, error breakdown)
 ```
 Results go to `outputs/evaluation/` (`summary.md` with paste-ready tables and the hypothesis verdict, CSVs, `figures/`) and `outputs/interpret/`.
 
