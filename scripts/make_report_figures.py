@@ -1,10 +1,10 @@
-"""The report's three figures and two tables, written to figures/final/.
+"""The report's figures and tables, written to figures/final/.
 
-  fig1_method.png                    fine-tuning setup: frozen backbone, LoRA adapters, conv head
   table1_test_accuracy.{md,tex}      test RMSE, R2, bias and RMSE reduction vs B1 and B2 for every model
   table2_ndvi_quartiles.{md,tex}     test RMSE per chip-NDVI quartile for B1, B2 and the fine-tuned model
   fig2_gain_vs_patchiness.png        B2 vs B1: RMSE reduction against within-cell NDVI patchiness
   fig3_finetuned_vs_brightness.png   fine-tuned vs B2 by brightness, and RMSE by brightness per model
+  fig4_example_chips.png             two typical test chips: imagery, patchiness, albedo and each model's error
 
 The fine-tuned model is the three-seed group in configs/experiments.yaml (ensemble.seed_group). Its squared
 error is averaged over the seeds, so every number is for a typical single run, not for an ensemble.
@@ -27,10 +27,11 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
+from matplotlib.patches import Rectangle  # noqa: E402
 from matplotlib.ticker import NullFormatter  # noqa: E402
 
 from src.cell_features import GRID, binned_gain, chip_structure  # noqa: E402
+from src.data_pipeline import WC_CLASSES  # noqa: E402
 from src.evaluate import _plt, color, load_config, spatial_cell  # noqa: E402
 
 # model key -> (table name, colour); colours match src.evaluate where the model exists there
@@ -42,7 +43,6 @@ NAMES = {
 COLORS = {B1: color("b1_rf"), B2: color("b2_frozen"), TUNED: "#6c5ce7"}
 # albedo thirds are ordered, so one hue from dark to light
 THIRD_COLORS = {"dark": "#5c3a12", "mid": "#b9772c", "bright": "#e8c27a"}
-INK, MUTED = "#222222", "#666666"
 
 
 # ----------------------------------------------------------------------------- data
@@ -206,50 +206,6 @@ def write_tables(acc: pd.DataFrame, quart: pd.DataFrame, out: Path, level: float
 
 
 # ----------------------------------------------------------------------------- figures
-def fig_method(path: Path) -> None:
-    """Box diagram of the Prithvi regressor: what is frozen, what LoRA adds, what the head does."""
-    plt = _plt()
-    fig, ax = plt.subplots(figsize=(10.5, 4.0))
-    ax.set_xlim(0, 100)
-    ax.set_ylim(0, 44)
-    ax.axis("off")
-    frozen, trained, lora = "#e9e9e9", "#d7d2fa", COLORS[TUNED]
-
-    def box(x, y, w, h, text, fc, fs=8, ink=INK):
-        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.3,rounding_size=0.8", fc=fc, ec="#555555", lw=0.9))
-        ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fs, color=ink)
-
-    def arrow(x0, x1, y):
-        ax.add_patch(FancyArrowPatch((x0, y), (x1, y), arrowstyle="-|>", mutation_scale=11, lw=1, color="#555555"))
-
-    y0, h = 21, 12
-    mid = y0 + h / 2
-    box(1, y0, 15, h, "HLS input\n6 bands × 4 seasons\n224 × 224 pixels", "#ffffff")
-    arrow(17, 20, mid)
-    box(20.5, y0, 17, h, "Prithvi blocks 1–20", frozen)
-    box(39, y0, 22, h, "\nPrithvi blocks 21–24", frozen)
-    box(41, y0 + h - 2.6, 18, 3.6, "+ LoRA adapters, rank 16", lora, fs=7.5, ink="#ffffff")
-    arrow(62, 65.5, mid)
-    box(66, y0, 19, h, "Conv head\n1×1 → 3×3 → 1×1\nsigmoid", trained)
-    arrow(86, 88.5, mid)
-    box(89, y0, 10, h, "Albedo\n14 × 14\ncells", "#ffffff")
-    ax.plot([20.5, 61], [y0 + h + 3.2, y0 + h + 3.2], color="#999999", lw=0.8)
-    ax.text(40.75, y0 + h + 4.6, "Prithvi-EO-2.0-300M-TL backbone (24 transformer blocks)", ha="center", fontsize=8.5, color=MUTED)
-    ax.text(75.5, y0 - 2.4, "one 3×3 layer in B2,\nthree in the fine-tuned model", ha="center", va="top", fontsize=7.5, color=MUTED)
-
-    # key: what trains in each model
-    for i, (fc, text) in enumerate(((frozen, "pretrained weights, frozen in both models"),
-                                    (lora, "trained in the fine-tuned model only; absent in B2 (frozen Prithvi)"),
-                                    (trained, "trained from scratch in both models"))):
-        y = 13.5 - 3.6 * i
-        ax.add_patch(FancyBboxPatch((1.3, y - 1), 2.2, 2, boxstyle="round,pad=0.1", fc=fc, ec="#555555", lw=0.7))
-        ax.text(5, y, text, va="center", fontsize=8, color=INK)
-    ax.text(1, 1.2, "B1 baseline: a random forest on per-cell band means and standard deviations, NDVI, SAVI, EVI and "
-            "chip coordinates.", fontsize=8, color=MUTED, va="center")
-    fig.savefig(path)
-    plt.close(fig)
-
-
 def fig_patchiness(df: pd.DataFrame, path: Path, n_bins: int, n_boot: int) -> None:
     """B2 vs B1: RMSE reduction against NDVI patchiness, overall and within albedo thirds."""
     plt = _plt()
@@ -301,6 +257,102 @@ def fig_brightness(df: pd.DataFrame, path: Path, n_bins: int, n_boot: int) -> No
     plt.close(fig)
 
 
+def pick_example_chips(cfg: dict, df: pd.DataFrame) -> list[tuple[str, str]]:
+    """One typical chip per group: uniform and bright, patchy and dark.
+
+    Groups are the bottom/top thirds of chip mean patchiness and albedo. Within a group the chip whose B2-over-B1
+    RMSE reduction is closest to the group median is taken, so neither example is a best case. Chips with mapped
+    water or with more than 5% masked cells are left out.
+    """
+    d = cfg["data"]
+    man = pd.read_parquet(d["manifest_path"]).set_index("chip_id")
+    chips_root = Path(d.get("chips_dir") or Path(d["manifest_path"]).parent)
+    g = df.groupby("chip_id")
+    chips = pd.DataFrame({"patch": g["ndvi_std"].mean(), "albedo": g["albedo"].mean(), "n": g.size(),
+                          "gain": pct(np.sqrt(g[f"se_{B2}"].mean()), np.sqrt(g[f"se_{B1}"].mean()))})
+    water = WC_CLASSES.index(80)
+    keep = [c for c in chips.index if chips.loc[c, "n"] >= 0.95 * GRID * GRID
+            and float(np.load(chips_root / man.loc[c, "path"])["wc_fractions"][water]) == 0]
+    pt = pd.qcut(chips["patch"], 3, labels=["low", "mid", "high"])
+    at = pd.qcut(chips["albedo"], 3, labels=["low", "mid", "high"])
+    picks = []
+    for label, sel in (("Uniform, bright", (pt == "low") & (at == "high")), ("Patchy, dark", (pt == "high") & (at == "low"))):
+        grp = chips[sel]
+        ok = grp.loc[grp.index.intersection(keep)]
+        picks.append((label, (ok["gain"] - grp["gain"].median()).abs().idxmin()))
+    return picks
+
+
+def fig_examples(cfg: dict, df: pd.DataFrame, path: Path) -> None:
+    """Two test chips: true colour, per-cell patchiness, observed albedo, and |error| of B1, B2 and the fine-tuned model."""
+    d = cfg["data"]
+    out_root = Path(cfg["project"]["output_dir"])
+    ens_dir = Path(cfg["ensemble"].get("output_dir", "outputs/ensemble"))
+    man = pd.read_parquet(d["manifest_path"]).set_index("chip_id")
+    chips_root = Path(d.get("chips_dir") or Path(d["manifest_path"]).parent)
+    b2 = np.load(ens_dir / "b2_frozen.npz")
+    # a map needs one real run, so use the seed with the lowest validation RMSE (not the seed mean)
+    seeds = {s: np.load(ens_dir / f"{s}.npz") for s in cfg["ensemble"]["seed_group"]}
+    val_rmse = {s: float(np.sqrt(((r["val_plain"] - r["val_y"]) ** 2)[r["val_mask"] == 1].mean())) for s, r in seeds.items()}
+    tuned = seeds[min(val_rmse, key=val_rmse.get)]
+    rf = pd.read_parquet(out_root / cfg.get("evaluation", {}).get("rf_experiment", "b1_rf") / "predictions.parquet")
+    rf = rf[rf["split"] == "test"].assign(chip_id=lambda t: t["chip_id"].astype(str)).set_index(["chip_id", "row", "col"])["pred"]
+    pos = {c: i for i, c in enumerate(b2["test_chip_id"])}
+
+    rows = []
+    for label, cid in pick_example_chips(cfg, df):
+        with np.load(chips_root / man.loc[cid, "path"]) as z:
+            hls, alb, good = z["hls"], z["albedo"], z["qa_mask"] == 1
+        i = pos[cid]
+        refl = hls.astype(np.float32).mean(1) / 10000.0
+        preds = {B1: rf.loc[cid].sort_index().values.reshape(GRID, GRID), B2: b2["test_plain"][i], TUNED: tuned["test_plain"][i]}
+        rows.append({
+            "label": label, "good": good,
+            "rgb": np.clip(refl[[2, 1, 0]].transpose(1, 2, 0) / 0.45, 0, 1) ** 0.8,   # same stretch for every chip
+            "patch": chip_structure(hls)["ndvi_std"], "albedo": np.where(good, alb, np.nan),
+            "err": {m: np.where(good, np.abs(v - alb), np.nan) for m, v in preds.items()},
+        })
+
+    plt = _plt()
+    # image rows plus one thin row of colour bars, so every column lines up
+    fig = plt.figure(figsize=(12.5, 2.2 * len(rows) + 0.9), layout="constrained")
+    gs = fig.add_gridspec(len(rows) + 1, 6, height_ratios=[1] * len(rows) + [0.05])
+    axes = np.array([[fig.add_subplot(gs[i, j]) for j in range(6)] for i in range(len(rows))])
+    alb_lim = (min(np.nanmin(r["albedo"]) for r in rows), max(np.nanmax(r["albedo"]) for r in rows))
+    patch_max = float(np.quantile(np.concatenate([r["patch"].ravel() for r in rows]), 0.98))
+    err_max = float(np.nanquantile(np.concatenate([e.ravel() for r in rows for e in r["err"].values()]), 0.98))
+    titles = ["HLS true colour", "Patchiness (SD of 30 m NDVI)", "MODIS albedo (observed)",
+              f"|error|, {NAMES[B1]}", f"|error|, {NAMES[B2]}", "|error|, fine-tuned"]
+    for r, ax in zip(rows, axes):
+        ax[0].imshow(r["rgb"])
+        ax[0].set_ylabel(f"{r['label']}\nalbedo {np.nanmean(r['albedo']):.2f}", fontsize=9)
+        im_p = ax[1].imshow(r["patch"], cmap="Greens", vmin=0, vmax=patch_max, interpolation="nearest")
+        im_a = ax[2].imshow(r["albedo"], cmap="gray", vmin=alb_lim[0], vmax=alb_lim[1], interpolation="nearest")
+        for a, m in zip(ax[3:], (B1, B2, TUNED)):
+            im_e = a.imshow(r["err"][m], cmap="Reds", vmin=0, vmax=err_max, interpolation="nearest")
+            a.set_xlabel(f"RMSE {np.sqrt(np.nanmean(r['err'][m] ** 2)):.4f}", fontsize=8.5)
+        for a in ax[2:]:   # cells without a good MODIS retrieval
+            for rr, cc in zip(*np.nonzero(~r["good"])):
+                a.add_patch(Rectangle((cc - 0.5, rr - 0.5), 1, 1, fc="#e3e3e3", ec="#8a8a8a", hatch="////", lw=0))
+        for a in ax:
+            a.set_xticks([])
+            a.set_yticks([])
+            a.grid(False)
+    for a, t in zip(axes[0], titles):
+        a.set_title(t, fontsize=9)
+    km2 = 2000 / 30   # 2 km in 30 m pixels
+    axes[-1, 0].plot([12, 12 + km2], [212, 212], color="white", lw=2.5, solid_capstyle="butt")
+    axes[-1, 0].text(12 + km2 / 2, 205, "2 km", color="white", ha="center", va="bottom", fontsize=8)
+    masked = any((~r["good"]).any() for r in rows)
+    bars = ((im_p, gs[-1, 1], "max", "SD of NDVI within the cell"), (im_a, gs[-1, 2], "neither", "black-sky albedo"),
+            (im_e, gs[-1, 3:], "max", "absolute albedo error" + (" (hatched = no good MODIS retrieval)" if masked else "")))
+    for im, spec, extend, text in bars:
+        cb = fig.colorbar(im, cax=fig.add_subplot(spec), orientation="horizontal", extend=extend)
+        cb.set_label(text, fontsize=8)
+    fig.savefig(path)
+    plt.close(fig)
+
+
 def main(argv=None):
     """Build the cell table, then write the figures and tables."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -321,9 +373,9 @@ def main(argv=None):
     acc = table_accuracy(df, seed_keys, n_boot, level, seed)
     quart = table_quartiles(df)
     write_tables(acc, quart, out, level, len(df), target)
-    fig_method(out / "fig1_method.png")
     fig_patchiness(df, out / "fig2_gain_vs_patchiness.png", a.bins, n_boot)
     fig_brightness(df, out / "fig3_finetuned_vs_brightness.png", a.bins, n_boot)
+    fig_examples(cfg, df, out / "fig4_example_chips.png")
     print(f"{len(df):,} test cells, {df['chip_id'].nunique()} chips, {df['scell'].nunique()} spatial cells -> {out}")
 
 
