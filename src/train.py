@@ -241,6 +241,16 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--batch-size", type=int, help="override training.batch_size")
     p.add_argument("--lr-decoder", type=float, help="override training.learning_rate_decoder")
     p.add_argument("--lr-backbone", type=float, help="override training.learning_rate_backbone")
+    p.add_argument("--decoder-padding", choices=["zeros", "replicate", "reflect"],
+                   help="override model.decoder_padding_mode (padding of the decoder's 3x3 conv)")
+    p.add_argument("--reflectance-skip", action="store_true",
+                   help="set model.reflectance_skip: feed block-averaged input reflectances to the decoder")
+    p.add_argument("--decoder-depth", type=int, help="override model.decoder_depth (number of 3x3 conv layers, default 1)")
+    p.add_argument("--decoder-type", choices=["conv", "unet"],
+                   help="override model.decoder_type (conv = original head on the last block; unet = multi-level UNet)")
+    p.add_argument("--decoder-norm", choices=["batch", "group"],
+                   help="override model.decoder_norm (UNet decoder only; group = GroupNorm, batch-size independent)")
+    p.add_argument("--seed", type=int, help="override project.random_seed (init, shuffling, augmentation; splits are fixed by the manifest)")
     p.add_argument("--num-workers", type=int)
     p.add_argument("--device", help="cuda, cuda:1, or cpu (default: auto)")
     p.add_argument("--max-steps-per-epoch", type=int, default=None)
@@ -264,6 +274,18 @@ def apply_overrides(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, 
         cfg["training"]["learning_rate_backbone"] = args.lr_backbone
     if args.num_workers is not None:
         cfg["training"]["num_workers"] = args.num_workers
+    if args.decoder_padding:
+        cfg["model"]["decoder_padding_mode"] = args.decoder_padding
+    if args.reflectance_skip:
+        cfg["model"]["reflectance_skip"] = True
+    if args.decoder_depth is not None:
+        cfg["model"]["decoder_depth"] = args.decoder_depth
+    if args.seed is not None:
+        cfg["project"]["random_seed"] = args.seed
+    if args.decoder_type:
+        cfg["model"]["decoder_type"] = args.decoder_type
+    if args.decoder_norm:
+        cfg["model"]["decoder_norm"] = args.decoder_norm
     return cfg
 
 

@@ -14,3 +14,12 @@ Required acknowledgment format (at time of submission):
      4. "In train.py, write a quality-masked Huber training loop with separate backbone/decoder learning rates."
      5. "Update configs/config.yaml, requirements.txt, and README.md."
      6. (Claude, Cowork) "this is list of things that has been done and thing that are pending and need to be done [...] the project is there in my downloads please check" — used to write src/train_rf.py (B1 random forest + reference baselines), implement src/evaluate.py and src/interpret.py from their outlines, test them on synthetic chips, and draft a short literature review with citations for the report.
+
+3. Claude Code (Claude Opus 5.5, https://claude.com/claude-code)
+    1. "Walk me through the files and give me an overview of the codebase." — used to understand the codebase.
+    2. "I want to see if the fine-tuned head is actually learning something. Make some plotting code so we can show the per-chip comparisons, per-chip offsets and cell errors." — Claude proposed the LoRA-update comparison, and wrote src/figures.py and the analysis.
+    3. "Add levers to the code so we can prototype the fine-tuned head: a higher learning rate, different edge padding, block-averaged reflectances, a deeper convolutional head, and a UNet decoder, since papers suggest it performs well for this kind of task." — Claude wrote the training flags in src/train.py, and checked output shapes and gradients.
+    4. "Run a few seeds of the deeper head, tuning the UNet learning rate, and make these into an ensemble." — scripts/run_head_experiments.sh and src/ensemble.py (test-time augmentation and ensembles).
+    5. "Monitor the training runs and let me know if there are any causes for alarm in the output."
+    6. "Check the code for legibility and add comments to the new functions." — final cleanup of the code above.
+    7. "Combine the results in to a single .md for easy comparison"
