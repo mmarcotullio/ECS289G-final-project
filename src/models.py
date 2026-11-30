@@ -126,10 +126,22 @@ class PrithviAlbedoRegressor(nn.Module):
 class TabularMLBaseline:
     """Baseline B1: random forest on per-cell summary features from dataset.TabularFeatureExtractor."""
 
-    def __init__(self, n_estimators: int = 500, max_depth: int | None = None, random_state: int = 42):
+    def __init__(
+        self,
+        n_estimators: int = 500,
+        max_depth: int | None = None,
+        random_state: int = 42,
+        min_samples_leaf: int = 5,
+        max_features: float | str = 1.0,
+        n_jobs: int = -1,
+    ):
         from sklearn.ensemble import RandomForestRegressor
 
-        self.model = RandomForestRegressor(n_estimators=n_estimators, max_depth=max_depth, random_state=random_state, n_jobs=-1)
+        # min_samples_leaf > 1 keeps the forest small enough to hold in laptop memory (~190k train cells)
+        self.model = RandomForestRegressor(
+            n_estimators=n_estimators, max_depth=max_depth, min_samples_leaf=min_samples_leaf,
+            max_features=max_features, random_state=random_state, n_jobs=n_jobs,
+        )
 
     def fit(self, X: np.ndarray, y: np.ndarray):
         """Fit on (n_cells, n_features) features and (n_cells,) albedo."""
@@ -158,5 +170,8 @@ def build_model(config: dict):
         )
     if name == "tabular_rf":
         rf = m["random_forest"]
-        return TabularMLBaseline(rf["n_estimators"], rf["max_depth"], config["project"]["random_seed"])
+        return TabularMLBaseline(
+            rf["n_estimators"], rf["max_depth"], config["project"]["random_seed"],
+            rf.get("min_samples_leaf", 5), rf.get("max_features", 1.0),
+        )
     raise ValueError(f"unknown model name {name!r}")
