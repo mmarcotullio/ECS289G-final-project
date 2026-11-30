@@ -5,18 +5,20 @@
   fig2_gain_vs_patchiness.png        B2 vs B1: RMSE reduction against within-cell NDVI patchiness
   fig3_finetuned_vs_brightness.png   fine-tuned vs B2 by brightness, and RMSE by brightness per model
   fig4_example_chips.png             two typical test chips: imagery, patchiness, albedo and each model's error
+  fig5_study_area.png                the study bounding box on a satellite image of the southwestern United States
 
-The fine-tuned model is the three-seed group in configs/experiments.yaml (ensemble.seed_group). Its squared
-error is averaged over the seeds, so every number is for a typical single run, not for an ensemble.
+B2 and the fine-tuned model are seed groups in configs/experiments.yaml (ensemble.frozen_group and
+ensemble.seed_group). Their squared error is averaged over the seeds, so every number is for a typical single run, not for an ensemble.
 Intervals are 95% cluster bootstraps over the 0.25 deg spatial cells.
 
-Needs outputs/ensemble/<run>.npz for the frozen run (ensemble.frozen_run), prithvi_lora and the seed group (python -m src.ensemble
+Needs outputs/ensemble/<run>.npz for the B2 runs (ensemble.frozen_group), prithvi_lora and the seed group (python -m src.ensemble
 predict) and the random forest predictions (python -m src.train_rf, and --seasonal).
 
 Usage (repo root):
     python scripts/make_report_figures.py
 """
 import argparse
+import json
 import os
 import re
 import sys
@@ -46,23 +48,29 @@ THIRD_COLORS = {"dark": "#5c3a12", "mid": "#b9772c", "bright": "#e8c27a"}
 
 
 # ----------------------------------------------------------------------------- data
-def load_cells(cfg: dict) -> tuple[pd.DataFrame, list[str]]:
+def frozen_runs(cfg: dict) -> list[str]:
+    """The B2 seed runs (ensemble.frozen_group, or the single ensemble.frozen_run)."""
+    return list(cfg["ensemble"].get("frozen_group") or [cfg["ensemble"].get("frozen_run", "b2_frozen")])
+
+
+def load_cells(cfg: dict) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     """One row per good test cell: signed error of every model, 30 m structure, and the spatial cell."""
     out_root = Path(cfg["project"]["output_dir"])
     ens_dir = Path(cfg["ensemble"].get("output_dir", "outputs/ensemble"))
     seeds = list(cfg["ensemble"]["seed_group"])
-    frozen = cfg["ensemble"].get("frozen_run", "b2_frozen")
-    runs = {r: np.load(ens_dir / f"{r}.npz") for r in [frozen, "prithvi_lora"] + seeds}
-    ref = runs[frozen]
+    frozen = frozen_runs(cfg)
+    runs = {r: np.load(ens_dir / f"{r}.npz") for r in frozen + ["prithvi_lora"] + seeds}
+    ref = runs[frozen[0]]
     ids, y, good = ref["test_chip_id"], ref["test_y"], ref["test_mask"] == 1
     for name, r in runs.items():
         if not (r["test_chip_id"] == ids).all():
-            raise RuntimeError(f"{name}: chip order differs from {frozen}")
+            raise RuntimeError(f"{name}: chip order differs from {frozen[0]}")
 
-    err = {B2: ref["test_plain"] - y, LORA: runs["prithvi_lora"]["test_plain"] - y}
-    seed_keys = [f"seed{i}" for i in range(len(seeds))]
-    for k, s in zip(seed_keys, seeds):
-        err[k] = runs[s]["test_plain"] - y
+    err = {LORA: runs["prithvi_lora"]["test_plain"] - y}
+    groups = {B2: [f"{B2}_seed{i}" for i in range(len(frozen))], TUNED: [f"{TUNED}_seed{i}" for i in range(len(seeds))]}
+    for keys, names in ((groups[B2], frozen), (groups[TUNED], seeds)):
+        for k, name in zip(keys, names):
+            err[k] = runs[name]["test_plain"] - y
 
     def tabular(exp: str) -> np.ndarray:
         """Predictions saved by src.train_rf as (chips, 14, 14) grids in the same chip order."""
@@ -97,9 +105,10 @@ def load_cells(cfg: dict) -> tuple[pd.DataFrame, list[str]]:
     })
     for k in err:
         df[f"se_{k}"] = df[f"e_{k}"] ** 2
-    df[f"se_{TUNED}"] = df[[f"se_{k}" for k in seed_keys]].mean(axis=1)   # typical single run
-    df[f"e_{TUNED}"] = df[[f"e_{k}" for k in seed_keys]].mean(axis=1)     # used for bias only
-    return df, seed_keys
+    for m, keys in groups.items():
+        df[f"se_{m}"] = df[[f"se_{k}" for k in keys]].mean(axis=1)   # typical single run
+        df[f"e_{m}"] = df[[f"e_{k}" for k in keys]].mean(axis=1)     # used for bias only
+    return df, groups
 
 
 def boot_sums(df: pd.DataFrame, cols: list[str], n_boot: int, seed: int) -> tuple[dict[str, np.ndarray], np.ndarray]:
@@ -123,7 +132,7 @@ def interval(x: np.ndarray, level: float) -> tuple[float, float]:
 
 
 # ----------------------------------------------------------------------------- tables
-def table_accuracy(df: pd.DataFrame, seed_keys: list[str], n_boot: int, level: float, seed: int) -> pd.DataFrame:
+def table_accuracy(df: pd.DataFrame, groups: dict[str, list[str]], n_boot: int, level: float, seed: int) -> pd.DataFrame:
     """Test metrics per model, with RMSE reduction against B1 and B2."""
     models = ["mean", "linear", B1, B1S, B2, LORA, TUNED]
     sums, n = boot_sums(df, [f"se_{m}" for m in models], n_boot, seed)
@@ -140,8 +149,8 @@ def table_accuracy(df: pd.DataFrame, seed_keys: list[str], n_boot: int, level: f
                 continue
             r[f"vs_{ref}"] = pct(rmse[m], rmse[ref])
             r[f"vs_{ref}_lo"], r[f"vs_{ref}_hi"] = interval(pct(rmse_boot[m], rmse_boot[ref]), level)
-        if m == TUNED:
-            per_seed = [float(np.sqrt(df[f"se_{k}"].mean())) for k in seed_keys]
+        if len(groups.get(m, [])) > 1:
+            per_seed = [float(np.sqrt(df[f"se_{k}"].mean())) for k in groups[m]]
             r["seed_sd"], r["seed_rmse"] = float(np.std(per_seed, ddof=1)), per_seed
         rows.append(r)
     return pd.DataFrame(rows)
@@ -178,9 +187,11 @@ def write_tables(acc: pd.DataFrame, quart: pd.DataFrame, out: Path, level: float
     t = acc.set_index("model").loc[NAMES[TUNED]]
     verdict = "met" if t["vs_b1_lo"] >= target else ("met on the point estimate only" if t["vs_b1"] >= target else "not met")
     cap1 = (f"Test accuracy on {n_cells:,} good-quality 500 m cells. Intervals are {pc}% cluster bootstraps over spatial "
-            f"cells. The fine-tuned model is the mean over {len(t['seed_rmse'])} seeds (per-seed RMSE "
-            f"{', '.join(f'{v:.5f}' for v in t['seed_rmse'])}; SD {t['seed_sd']:.5f}). "
-            f"The {target:.0f}% RMSE reduction over B1 is {verdict}.")
+            f"cells. " + "".join(
+                f"{r['model']} is the mean over {len(r['seed_rmse'])} seeds (per-seed RMSE "
+                f"{', '.join(f'{v:.5f}' for v in r['seed_rmse'])}; SD {r['seed_sd']:.5f}). "
+                for _, r in acc.iterrows() if isinstance(r.get("seed_rmse"), list)) +
+                        f"The {target:.0f}% RMSE reduction over B1 is {verdict}.")
     qhead = ["Quartile", "Chip NDVI", "Chips", NAMES[B1], NAMES[B2], NAMES[TUNED]]
     qbody = [[r["quartile"], r["ndvi"], str(r["chips"])] + [f"{r[m]:.4f}" for m in (B1, B2, TUNED)] for _, r in quart.iterrows()]
     cap2 = "Test RMSE by quartile of chip mean NDVI (Q1 is the sparsest vegetation)."
@@ -291,11 +302,14 @@ def fig_examples(cfg: dict, df: pd.DataFrame, path: Path) -> None:
     ens_dir = Path(cfg["ensemble"].get("output_dir", "outputs/ensemble"))
     man = pd.read_parquet(d["manifest_path"]).set_index("chip_id")
     chips_root = Path(d.get("chips_dir") or Path(d["manifest_path"]).parent)
-    b2 = np.load(ens_dir / f"{cfg['ensemble'].get('frozen_run', 'b2_frozen')}.npz")
-    # a map needs one real run, so use the seed with the lowest validation RMSE (not the seed mean)
-    seeds = {s: np.load(ens_dir / f"{s}.npz") for s in cfg["ensemble"]["seed_group"]}
-    val_rmse = {s: float(np.sqrt(((r["val_plain"] - r["val_y"]) ** 2)[r["val_mask"] == 1].mean())) for s, r in seeds.items()}
-    tuned = seeds[min(val_rmse, key=val_rmse.get)]
+
+    def best_on_val(names: list[str]):
+        """A map needs one real run, so take the seed with the lowest validation RMSE (not the seed mean)."""
+        runs = {s: np.load(ens_dir / f"{s}.npz") for s in names}
+        val = {s: float(np.sqrt(((r["val_plain"] - r["val_y"]) ** 2)[r["val_mask"] == 1].mean())) for s, r in runs.items()}
+        return runs[min(val, key=val.get)]
+
+    b2, tuned = best_on_val(frozen_runs(cfg)), best_on_val(list(cfg["ensemble"]["seed_group"]))
     rf = pd.read_parquet(out_root / cfg.get("evaluation", {}).get("rf_experiment", "b1_rf") / "predictions.parquet")
     rf = rf[rf["split"] == "test"].assign(chip_id=lambda t: t["chip_id"].astype(str)).set_index(["chip_id", "row", "col"])["pred"]
     pos = {c: i for i, c in enumerate(b2["test_chip_id"])}
@@ -354,6 +368,50 @@ def fig_examples(cfg: dict, df: pd.DataFrame, path: Path) -> None:
     plt.close(fig)
 
 
+MAP_EXTENT = (-124.8, -111.2, 32.0, 39.6)   # lon/lat window of scripts/data/southwest_bluemarble.jpg
+
+
+def fig_study_area(cfg: dict, path: Path) -> None:
+    """The study bounding box on a satellite image of the southwestern United States.
+
+    Background: NASA Blue Marble (shaded relief and bathymetry) from NASA GIBS, saved for MAP_EXTENT in plain
+    lon/lat. State and country outlines: Natural Earth (scripts/data/southwest_states.json).
+    """
+    from matplotlib import patheffects
+
+    lon0, lat0, lon1, lat1 = cfg["region_and_time"]["study_area_bbox"]
+    outlines = json.loads((ROOT / "scripts/data/southwest_states.json").read_text())
+    plt = _plt()
+    halo = [patheffects.withStroke(linewidth=2.2, foreground="#000000", alpha=0.75)]   # keeps labels readable on imagery
+    fig, ax = plt.subplots(figsize=(6.2, 4.6))
+    ax.imshow(plt.imread(ROOT / "scripts/data/southwest_bluemarble.jpg"), extent=MAP_EXTENT, origin="upper", interpolation="bilinear")
+    for rings in {**outlines["neighbours"], **outlines["states"]}.values():
+        for ring in rings:
+            xs, ys = zip(*ring)
+            ax.plot(xs, ys, color="#ffffff", lw=0.7, alpha=0.8)
+    ax.add_patch(Rectangle((lon0, lat0), lon1 - lon0, lat1 - lat0, fc="none", ec="#ffd21f", lw=2.2))
+    ax.text((lon0 + lon1) / 2, lat1 + 0.12, "Study area", ha="center", va="bottom", fontsize=9.5, color="#ffd21f",
+            weight="bold", path_effects=halo)
+    for name, lon, lat in (("California", -120.3, 36.6), ("Nevada", -116.9, 38.9), ("Arizona", -112.7, 34.3),
+                           ("Utah", -112.6, 38.6), ("Mexico", -115.6, 32.25)):
+        ax.text(lon, lat, name, ha="center", fontsize=9, color="#ffffff", style="italic", path_effects=halo)
+    for name, lon, lat, dx in (("Los Angeles", -118.24, 34.05, -0.15), ("Las Vegas", -115.14, 36.17, 0.15), ("Barstow", -117.02, 34.90, 0.15)):
+        ax.plot(lon, lat, "o", ms=4, color="#ffffff", mec="#000000", mew=0.6)
+        ax.text(lon + dx, lat + (0.22 if dx < 0 else 0), name, ha="right" if dx < 0 else "left", va="center", fontsize=8,
+                color="#ffffff", path_effects=halo)
+    ax.set_xlim(*MAP_EXTENT[:2])
+    ax.set_ylim(*MAP_EXTENT[2:])
+    ax.set_aspect(1 / np.cos(np.radians(35.5)))   # equal distances at the map's mid-latitude
+    km100 = 100 / (111.32 * np.cos(np.radians(32.6)))   # 100 km in degrees of longitude at the bar's latitude
+    ax.plot([-124.3, -124.3 + km100], [32.45, 32.45], color="#ffffff", lw=2.5, solid_capstyle="butt")
+    ax.text(-124.3 + km100 / 2, 32.57, "100 km", ha="center", va="bottom", fontsize=8, color="#ffffff", path_effects=halo)
+    ax.set_xticks(range(-124, -111, 2), [f"{-v}°W" for v in range(-124, -111, 2)])
+    ax.set_yticks(range(33, 40, 2), [f"{v}°N" for v in range(33, 40, 2)])
+    ax.grid(False)
+    fig.savefig(path)
+    plt.close(fig)
+
+
 def main(argv=None):
     """Build the cell table, then write the figures and tables."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -370,13 +428,14 @@ def main(argv=None):
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    df, seed_keys = load_cells(cfg)
-    acc = table_accuracy(df, seed_keys, n_boot, level, seed)
+    df, groups = load_cells(cfg)
+    acc = table_accuracy(df, groups, n_boot, level, seed)
     quart = table_quartiles(df)
     write_tables(acc, quart, out, level, len(df), target)
     fig_patchiness(df, out / "fig2_gain_vs_patchiness.png", a.bins, n_boot)
     fig_brightness(df, out / "fig3_finetuned_vs_brightness.png", a.bins, n_boot)
     fig_examples(cfg, df, out / "fig4_example_chips.png")
+    fig_study_area(cfg, out / "fig5_study_area.png")
     print(f"{len(df):,} test cells, {df['chip_id'].nunique()} chips, {df['scell'].nunique()} spatial cells -> {out}")
 
 
