@@ -5,7 +5,7 @@ Steps
    dataset.TabularFeatureExtractor and cache it to outputs/<experiment>/features.parquet.
 2. Fit the random forest on the good-quality train cells (optionally pick min_samples_leaf /
    max_features on the validation split with --tune).
-3. Fit three cheap reference predictors on the same train cells, for context in the report:
+3. For B1, fit three cheap reference predictors on the same train cells, for context in the report:
      ref_mean   - the train-set mean albedo everywhere (any useful model must beat this)
      ref_linear - ordinary least squares on the six temporal-mean band reflectances
      ref_liang  - the fixed Liang (2001) Landsat narrow-to-broadband shortwave albedo formula
@@ -15,6 +15,7 @@ Steps
 
 Usage:
     python -m src.train_rf                      # fit B1 with config.model.random_forest settings
+    python -m src.train_rf --seasonal           # fit a forest with separate features for each season
     python -m src.train_rf --tune               # small validation grid search first
     python -m src.train_rf --n-estimators 200   # faster
 """
@@ -47,7 +48,7 @@ LIANG_INTERCEPT = -0.0018
 
 
 # ----------------------------------------------------------------------------- features
-def _chip_rows(row: dict, chips_root: Path, grid_px: int) -> pd.DataFrame:
+def _chip_rows(row: dict, chips_root: Path, grid_px: int, seasonal: bool = False) -> pd.DataFrame:
     """Feature rows (one per target cell) for one chip."""
     path = Path(row["path"])
     if not path.is_absolute():
@@ -55,7 +56,7 @@ def _chip_rows(row: dict, chips_root: Path, grid_px: int) -> pd.DataFrame:
     with np.load(path) as z:
         hls, albedo, mask, loc = z["hls"], z["albedo"], z["qa_mask"], z["location_coords"]
     ext = TabularFeatureExtractor(grid_px=grid_px)
-    df = pd.DataFrame(ext(hls, loc), columns=ext.feature_names())
+    df = pd.DataFrame(ext(hls, loc, seasonal=seasonal), columns=ext.feature_names(seasonal=seasonal))
     rr, cc = np.meshgrid(np.arange(grid_px), np.arange(grid_px), indexing="ij")
     df.insert(0, "chip_id", str(row["chip_id"]))
     df.insert(1, "split", row["split"])
@@ -66,7 +67,8 @@ def _chip_rows(row: dict, chips_root: Path, grid_px: int) -> pd.DataFrame:
     return df
 
 
-def build_feature_table(cfg: dict[str, Any], cache: Path, n_jobs: int = -1, rebuild: bool = False) -> pd.DataFrame:
+def build_feature_table(cfg: dict[str, Any], cache: Path, n_jobs: int = -1, rebuild: bool = False,
+                        seasonal: bool = False) -> pd.DataFrame:
     """Feature table for every chip in the manifest; cached because reading all chips takes a while."""
     if cache.exists() and not rebuild:
         logger.info("loading cached features from %s", cache)
@@ -78,7 +80,8 @@ def build_feature_table(cfg: dict[str, Any], cache: Path, n_jobs: int = -1, rebu
     chips_root = Path(d.get("chips_dir") or Path(d["manifest_path"]).parent)
     t0 = time.time()
     parts = Parallel(n_jobs=n_jobs, verbose=0)(
-        delayed(_chip_rows)(r, chips_root, int(d["target_grid_px"])) for r in manifest.to_dict("records")
+        delayed(_chip_rows)(r, chips_root, int(d["target_grid_px"]), seasonal=seasonal)
+        for r in manifest.to_dict("records")
     )
     table = pd.concat(parts, ignore_index=True)
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -160,14 +163,22 @@ def write_predictions(df: pd.DataFrame, pred: np.ndarray, out_path: Path) -> Non
 
 # ----------------------------------------------------------------------------- main
 def run(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
-    """Fit B1 and the reference predictors; write predictions and a summary."""
+    """Fit a random forest and write predictions and a summary."""
     out_root = Path(cfg["project"]["output_dir"])
-    exp = args.experiment_name
+    seasonal = args.seasonal
+    ecfg = cfg.get("evaluation", {})
+    baseline_exp = ecfg.get("rf_experiment", "b1_rf")
+    seasonal_exp = ecfg.get("seasonal_rf_experiment", "b1_rf_seasonal")
+    exp = args.experiment_name or (seasonal_exp if seasonal else baseline_exp)
+    if seasonal and exp in {baseline_exp, "ref_mean", "ref_liang", "ref_linear"}:
+        raise SystemExit("choose a separate experiment name for the seasonal forest")
     seed = int(cfg["project"]["random_seed"])
     rf_cfg = cfg["model"].get("random_forest", {})
 
-    table = build_feature_table(cfg, out_root / exp / "features.parquet", args.n_jobs, args.rebuild_features)
-    feats = TabularFeatureExtractor.feature_names()
+    cache_name = "seasonal_features.parquet" if seasonal else "features.parquet"
+    table = build_feature_table(cfg, out_root / exp / cache_name, args.n_jobs, args.rebuild_features,
+                                seasonal=seasonal)
+    feats = TabularFeatureExtractor.feature_names(seasonal=seasonal)
     good = table["mask"] == 1
     tr = table[good & (table["split"] == "train")]
     va = table[good & (table["split"] == "val")]
@@ -190,13 +201,14 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
 
     # predictions for every cell (masked cells included; evaluation filters on mask)
     X_all = table[feats].to_numpy(np.float32)
-    preds = {
-        exp: rf.predict(X_all),
-        "ref_mean": np.full(len(table), float(ytr.mean())),
-        "ref_liang": predict_liang(table),
-    }
-    lin_coef = fit_linear(tr[BAND_MEANS].to_numpy(np.float64), ytr.astype(np.float64))
-    preds["ref_linear"] = predict_linear(lin_coef, table[BAND_MEANS].to_numpy(np.float64))
+    preds = {exp: rf.predict(X_all)}
+    reference_summary = {}
+    if not seasonal:
+        preds["ref_mean"] = np.full(len(table), float(ytr.mean()))
+        preds["ref_liang"] = predict_liang(table)
+        lin_coef = fit_linear(tr[BAND_MEANS].to_numpy(np.float64), ytr.astype(np.float64))
+        preds["ref_linear"] = predict_linear(lin_coef, table[BAND_MEANS].to_numpy(np.float64))
+        reference_summary["linear_coefficients"] = dict(zip(["intercept"] + BAND_MEANS, map(float, lin_coef)))
 
     val_metrics = {}
     for name, p in preds.items():
@@ -208,12 +220,13 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
     importances = dict(zip(feats, map(float, rf.model.feature_importances_)))
     summary = {
         "experiment": exp,
+        "feature_mode": "seasonal" if seasonal else "temporal_mean",
         "rf_params": {"n_estimators": n_trees, "max_depth": rf_cfg.get("max_depth"), "min_samples_leaf": leaf, "max_features": mf},
         "fit_seconds": fit_s,
         "n_train_cells": int(len(ytr)),
         "val_metrics": val_metrics,
         "feature_importances": dict(sorted(importances.items(), key=lambda kv: -kv[1])),
-        "linear_coefficients": dict(zip(["intercept"] + BAND_MEANS, map(float, lin_coef))),
+        **reference_summary,
         "tuning": tuning,
     }
     with open(out_root / exp / "summary.json", "w") as f:
@@ -230,7 +243,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     """Command-line flags."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default="configs/config.yaml")
-    p.add_argument("--experiment-name", default="b1_rf")
+    p.add_argument("--experiment-name", help="override the configured experiment name for this feature mode")
+    p.add_argument("--seasonal", action="store_true", help="compute separate features for each of the four seasons")
     p.add_argument("--n-estimators", type=int, help="override model.random_forest.n_estimators")
     p.add_argument("--min-samples-leaf", type=int, help="override model.random_forest.min_samples_leaf")
     p.add_argument("--max-features", type=float, help="override model.random_forest.max_features")

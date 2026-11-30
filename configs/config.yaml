@@ -79,4 +79,5 @@ evaluation:
   output_subdir: "evaluation"         # outputs/<this>/ for tables, figures, summary.md
   prithvi_experiments: ["b2_frozen", "prithvi_lora"]   # checkpoints/<name>/best.pt
   rf_experiment: "b1_rf"              # outputs/<name>/predictions.parquet from src.train_rf
+  seasonal_rf_experiment: "b1_rf_seasonal"  # optional comparison from src.train_rf --seasonal
   reference_experiments: ["ref_mean", "ref_linear", "ref_liang"]
