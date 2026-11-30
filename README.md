@@ -34,7 +34,7 @@ To respect the spatial resolution and spectral pretraining distribution of `Prit
 * `src/evaluate.py`: Test-set evaluation: RMSE/MAE/MBE/R², NDVI-quartile stratification, cluster-bootstrap CIs over 0.25° cells, paired Wilcoxon tests on per-chip MSE, the 10% hypothesis check, and report figures.
 * `src/interpret.py`: Exploratory spatial attribution (patch occlusion) comparing where the frozen and fine-tuned models look against 30m NDVI and reflectance.
 * `src/ensemble.py`, `src/figures.py`, `src/cell_features.py`, `scripts/`, `configs/experiments.yaml`: Follow-up decoder and learning-rate experiments, test-time augmentation, ensembles, and extra report figures. See `EXPERIMENTS.md`.
-* `figures/`: Figures for the runs in `configs/config.yaml`, copied from `outputs/` (test-set accuracy, NDVI quartiles, example maps, error breakdowns, occlusion maps).
+* `figures/`: Report figures copied from `outputs/`. `figures/stale/` holds figures that show the original LoRA run (`prithvi_lora`) rather than the fine-tuned model used in the report.
 
 ## Setup
 Requires Python 3.10+ (TerraTorch) and a CUDA GPU. The pinned torch build targets CUDA 12.6 wheels, which run on NVIDIA driver 525 or newer.
