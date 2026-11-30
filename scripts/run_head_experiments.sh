@@ -13,10 +13,10 @@ python -m src.train $COMMON --epochs 30 --decoder-padding replicate --reflectanc
 # 3. same as 1 with 50 epochs
 python -m src.train $COMMON --epochs 50 --decoder-padding replicate --experiment-name lora_lr5e-4_rep_e50
 # 4. 3-layer conv head, three seeds
-python -m src.train $COMMON --epochs 50 --decoder-padding replicate --decoder-depth 3 --experiment-name lora_lr5e-4_rep_deep3_e50
+python -m src.train $COMMON --epochs 50 --decoder-padding replicate --decoder-depth 3 --experiment-name final_method/lora_lr5e-4_rep_deep3_e50
 for s in 1 2; do
   python -m src.train $COMMON --epochs 50 --decoder-padding replicate --decoder-depth 3 --seed $s \
-      --experiment-name lora_lr5e-4_rep_deep3_e50_s$s
+      --experiment-name final_method/lora_lr5e-4_rep_deep3_e50_s$s
 done
 # 5. multi-level UNet decoder: BatchNorm, GroupNorm, GroupNorm with a lower decoder LR
 python -m src.train $COMMON --epochs 50 --decoder-padding replicate --decoder-type unet --experiment-name lora_lr5e-4_rep_unet_e50

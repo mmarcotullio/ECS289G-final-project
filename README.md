@@ -86,7 +86,7 @@ python -m src.interpret           # 1 chip per NDVI quartile, 32px patches; --pa
 ```
 Results go to `outputs/evaluation/` (`summary.md` with the result tables and the hypothesis verdict, CSVs, `figures/`) and `outputs/interpret/`.
 
-`data/` and `outputs/` are not tracked in git; to skip the data build, copy `data/` into the repo root from someone who has it. The `b2_frozen` and `prithvi_lora` checkpoints are in `checkpoints/`. They hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
+`data/` and `outputs/` are not tracked in git; to skip the data build, copy `data/` into the repo root from someone who has it. All trained checkpoints are in `checkpoints/` (the final model in `checkpoints/final_method/`). They hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
 
 ## Results
 The dataset has 1,480 chips for 2022 and 2023, from 1,400 randomly sampled grid positions plus three hand-picked test sites, after the land-cover, cloud, and albedo-quality filters. They are split 1,063 train / 228 val / 189 test across 201 spatial cells.
@@ -103,4 +103,4 @@ Test-split results for the runs in `configs/config.yaml` (35,290 good cells; 95%
 * LoRA reduces RMSE by 43.5% over B1 (CI 38.4% to 48.5%), so the 10% criterion is met.
 * LoRA's 0.7% gain over B2 (CI -0.9% to 2.0%) is not distinguishable from zero.
 
-The fine-tuned model used in the report is the 3-layer-head LoRA run with backbone learning rate 5e-4 and 50 epochs, over three seeds (`lora_lr5e-4_rep_deep3_e50*`). It is defined in `EXPERIMENTS.md` and evaluated with `configs/experiments.yaml`. Its checkpoints are not in the repo; retrain them with `scripts/run_head_experiments.sh`.
+The fine-tuned model used in the report is the 3-layer-head LoRA run with backbone learning rate 5e-4 and 50 epochs, over three seeds (`final_method/lora_lr5e-4_rep_deep3_e50*`). It is defined in `EXPERIMENTS.md` and evaluated with `configs/experiments.yaml`. Its three checkpoints are in `checkpoints/final_method/`; the other experiment runs are in `checkpoints/`, and `scripts/run_head_experiments.sh` retrains all of them.
