@@ -246,6 +246,9 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--reflectance-skip", action="store_true",
                    help="set model.reflectance_skip: feed block-averaged input reflectances to the decoder")
     p.add_argument("--decoder-depth", type=int, help="override model.decoder_depth (number of 3x3 conv layers, default 1)")
+    p.add_argument("--decoder-type", choices=["conv", "unet"],
+                   help="override model.decoder_type (conv = original head on the last block; unet = multi-level UNet)")
+    p.add_argument("--seed", type=int, help="override project.random_seed (init, shuffling, augmentation; splits are fixed by the manifest)")
     p.add_argument("--num-workers", type=int)
     p.add_argument("--device", help="cuda, cuda:1, or cpu (default: auto)")
     p.add_argument("--max-steps-per-epoch", type=int, default=None)
@@ -275,6 +278,10 @@ def apply_overrides(cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, 
         cfg["model"]["reflectance_skip"] = True
     if args.decoder_depth is not None:
         cfg["model"]["decoder_depth"] = args.decoder_depth
+    if args.seed is not None:
+        cfg["project"]["random_seed"] = args.seed
+    if args.decoder_type:
+        cfg["model"]["decoder_type"] = args.decoder_type
     return cfg
 
 
