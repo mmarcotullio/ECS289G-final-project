@@ -11,9 +11,9 @@
 #   lora_lr5e-4_rep_unet_e50             UNet decoder (BatchNorm), 50 epochs
 #   lora_lr5e-4_rep_unetgn_e50           UNet decoder (GroupNorm), 50 epochs
 #   lora_lr5e-4_rep_unetgn_lrd3e-4_e50   UNet decoder (GroupNorm), decoder LR 3e-4, 50 epochs
-#   lora_lr5e-4_rep_deep3_e50_s1         3-layer head, seed 1
-#   lora_lr5e-4_rep_deep3_e50_s2         3-layer head, seed 2
-#   lora_lr5e-4_rep_deep3_e50            3-layer head, seed 42
+#   final_method/lora_lr5e-4_rep_deep3_e50_s1         3-layer head, seed 1
+#   final_method/lora_lr5e-4_rep_deep3_e50_s2         3-layer head, seed 2
+#   final_method/lora_lr5e-4_rep_deep3_e50            3-layer head, seed 42
 project:
   random_seed: 42
   experiment_name: prithvi_lora
@@ -108,9 +108,9 @@ evaluation:
   - lora_lr5e-4_rep_unet_e50
   - lora_lr5e-4_rep_unetgn_e50
   - lora_lr5e-4_rep_unetgn_lrd3e-4_e50
-  - lora_lr5e-4_rep_deep3_e50_s1
-  - lora_lr5e-4_rep_deep3_e50_s2
-  - lora_lr5e-4_rep_deep3_e50
+  - final_method/lora_lr5e-4_rep_deep3_e50_s1
+  - final_method/lora_lr5e-4_rep_deep3_e50_s2
+  - final_method/lora_lr5e-4_rep_deep3_e50
   rf_experiment: b1_rf
   reference_experiments:
   - ref_mean
@@ -127,13 +127,13 @@ ensemble:
   - lora_lr5e-4_rep_unet_e50
   - lora_lr5e-4_rep_unetgn_e50
   - lora_lr5e-4_rep_unetgn_lrd3e-4_e50
-  - lora_lr5e-4_rep_deep3_e50_s1
-  - lora_lr5e-4_rep_deep3_e50_s2
-  - lora_lr5e-4_rep_deep3_e50
+  - final_method/lora_lr5e-4_rep_deep3_e50_s1
+  - final_method/lora_lr5e-4_rep_deep3_e50_s2
+  - final_method/lora_lr5e-4_rep_deep3_e50
   seed_group:
-  - lora_lr5e-4_rep_deep3_e50
-  - lora_lr5e-4_rep_deep3_e50_s1
-  - lora_lr5e-4_rep_deep3_e50_s2
+  - final_method/lora_lr5e-4_rep_deep3_e50
+  - final_method/lora_lr5e-4_rep_deep3_e50_s1
+  - final_method/lora_lr5e-4_rep_deep3_e50_s2
   unet_group:
   - lora_lr5e-4_rep_unet_e50
   - lora_lr5e-4_rep_unetgn_e50
@@ -141,4 +141,4 @@ ensemble:
   compare_to:
   - b2_frozen
   - prithvi_lora
-  - lora_lr5e-4_rep_deep3_e50
+  - final_method/lora_lr5e-4_rep_deep3_e50

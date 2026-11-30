@@ -14,6 +14,7 @@ Required acknowledgment format (at time of submission):
      4. "In train.py, write a quality-masked Huber training loop with separate backbone/decoder learning rates."
      5. "Update configs/config.yaml, requirements.txt, and README.md."
      6. (Claude, Cowork) "this is list of things that has been done and thing that are pending and need to be done [...] the project is there in my downloads please check" — used to write src/train_rf.py (B1 random forest + reference baselines), implement src/evaluate.py and src/interpret.py from their outlines, test them on synthetic chips, and draft a short literature review with citations for the report.
+     7. "use [list of checkpoints] to build a figure with the following: [description of results, description of style]"
 
 3. Claude Code (Claude Opus 5.5, https://claude.com/claude-code)
     1. "Walk me through the files and give me an overview of the codebase." — used to understand the codebase.
