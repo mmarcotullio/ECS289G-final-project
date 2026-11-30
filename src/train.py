@@ -223,13 +223,6 @@ def _trainable_state_dict(model) -> dict[str, torch.Tensor]:
     return {k: v.detach().cpu() for k, v in model.state_dict().items() if k in trainable or k.startswith("decoder.")}
 
 
-def load_trained(model, ckpt_path: str | Path, strict: bool = False):
-    """Load a checkpoint into a freshly built model. Not strict, because the frozen backbone is not in the file."""
-    state = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    missing, unexpected = model.load_state_dict(state["model"], strict=strict)
-    return state
-
-
 # ----------------------------------------------------------------------------- CLI
 def parse_args(argv=None) -> argparse.Namespace:
     """Command-line flags; most override a config value."""

@@ -73,14 +73,15 @@ def run_model_on_chip(model, x: np.ndarray, tc: np.ndarray, lc: np.ndarray, patc
     import torch
 
     def fwd(arr: np.ndarray) -> np.ndarray:
+        """Model predictions for a stack of chips, in batches."""
         preds = []
         for k in range(0, len(arr), batch_size):
             xb = torch.from_numpy(arr[k:k + batch_size]).to(device)
             n = xb.shape[0]
             t = torch.from_numpy(np.repeat(tc[None], n, 0)).to(device) if use_coords else None
-            l = torch.from_numpy(np.repeat(lc[None], n, 0)).to(device) if use_coords else None
+            loc = torch.from_numpy(np.repeat(lc[None], n, 0)).to(device) if use_coords else None
             with torch.no_grad():
-                preds.append(model(xb, t, l).float().cpu().numpy())
+                preds.append(model(xb, t, loc).float().cpu().numpy())
         return np.concatenate(preds)
 
     base = fwd(x[None])[0]  # (14, 14)
@@ -113,6 +114,7 @@ def patch_stats(hls: np.ndarray, patch: int) -> dict[str, np.ndarray]:
     n = H // patch
 
     def agg(a, f=np.mean):
+        """Reduce a 30 m map to the patch grid."""
         return f(a[: n * patch, : n * patch].reshape(n, patch, n, patch), axis=(1, 3))
 
     return {"ndvi": agg(ndvi), "ndvi_std": agg(ndvi, np.std), "brightness": agg(r.mean(0)), "ndvi_30m": ndvi,
@@ -130,6 +132,7 @@ def spearman(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _plt():
+    """Matplotlib with the figure style used here (headless backend)."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -288,7 +291,7 @@ def main(argv=None) -> None:
     if len(exps) == 2:
         sim = stats[stats["model"] == f"{exps[1]}_vs_{exps[0]}"]["rho_local_maps"].mean()
         L.append(f"\nAgreement between the two models' sensitivity maps (mean Spearman rho): {sim:+.2f}")
-    (out_dir / "summary.md").write_text("\n".join(L) + "\n")
+    (out_dir / "summary.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     with open(out_dir / "config.json", "w") as f:
         json.dump(vars(args), f, indent=2)
     logger.info("done -> %s", out_dir)

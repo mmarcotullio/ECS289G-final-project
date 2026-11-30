@@ -44,6 +44,7 @@ def panel(ax, cells, ref, model, title, n_bins, n_boot):
 
 
 def main(argv=None):
+    """Build the cell table and draw both panels."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default=str(ROOT / "configs/experiments.yaml"))
     p.add_argument("--bins", type=int, default=8)

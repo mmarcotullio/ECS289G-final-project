@@ -270,6 +270,7 @@ def load_predictions(cfg: dict, models: list[str]) -> tuple[pd.DataFrame, list[s
 
 # ============================================================================= figures
 def _plt():
+    """Matplotlib with the shared figure style (headless backend)."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -571,7 +572,7 @@ def report(cfg: dict, args: argparse.Namespace) -> dict[str, Any]:
     if not args.no_maps:
         try:
             made["example_maps"] = fig_example_maps(cfg, df, main_models, fig_dir / "example_maps.png")
-        except Exception as e:  # maps are a nice-to-have; never fail the report on them
+        except Exception as e:  # the maps are optional; do not fail the report over them
             logger.warning("example maps skipped: %s", e)
 
     summary = {

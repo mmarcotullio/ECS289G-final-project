@@ -34,6 +34,7 @@ To respect the spatial resolution and spectral pretraining distribution of `Prit
 * `src/evaluate.py`: Test-set evaluation: RMSE/MAE/MBE/R², NDVI-quartile stratification, cluster-bootstrap CIs over 0.25° cells, paired Wilcoxon tests on per-chip MSE, the 10% hypothesis check, and report figures.
 * `src/interpret.py`: Exploratory spatial attribution (patch occlusion) comparing where the frozen and fine-tuned models look against 30m NDVI and reflectance.
 * `src/ensemble.py`, `src/figures.py`, `src/cell_features.py`, `scripts/`, `configs/experiments.yaml`: Follow-up decoder and learning-rate experiments, test-time augmentation, ensembles, and extra report figures. See `EXPERIMENTS.md`.
+* `figures/`: Report figures copied from `outputs/`. `figures/stale/` holds figures that show the original LoRA run (`prithvi_lora`) rather than the fine-tuned model used in the report.
 
 ## Setup
 Requires Python 3.10+ (TerraTorch) and a CUDA GPU. The pinned torch build targets CUDA 12.6 wheels, which run on NVIDIA driver 525 or newer.
@@ -83,11 +84,23 @@ Evaluate on the spatial test split, then make the exploratory occlusion maps. Bo
 python -m src.evaluate all        # Prithvi predictions (cached per model) + metrics, CIs, tests, figures
 python -m src.interpret           # 1 chip per NDVI quartile, 32px patches; --patch-px 56 is faster
 ```
-Results go to `outputs/evaluation/` (`summary.md` with paste-ready tables and the hypothesis verdict, CSVs, `figures/`) and `outputs/interpret/`.
+Results go to `outputs/evaluation/` (`summary.md` with the result tables and the hypothesis verdict, CSVs, `figures/`) and `outputs/interpret/`.
 
-`data/`, `checkpoints/` and `outputs/` are not tracked in git. To skip the data build, copy those three folders into the repo root from someone who has them. Checkpoints hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
+`data/` and `outputs/` are not tracked in git; to skip the data build, copy `data/` into the repo root from someone who has it. The `b2_frozen` and `prithvi_lora` checkpoints are in `checkpoints/`. They hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
 
-## Status
-* **Dataset:** 1,400 sampled grid positions (plus three hand-picked test sites) give 1,480 chips for 2022 and 2023 after the land-cover, cloud, and albedo-quality filters (1,063 train / 228 val / 189 test across 201 cells).
-* **Baseline runs (`configs/config.yaml`), test split:** RMSE is 0.0129 for B1 (random forest), 0.0123 for the seasonal random forest, 0.0074 for B2 (frozen Prithvi), and 0.0073 for the original LoRA run. LoRA reduces RMSE by 43.5% over B1 (95% CI 38.4% to 48.5%), so the 10% criterion is met; its 0.7% gain over B2 (CI -0.9% to 2.0%) is not distinguishable from zero.
-* **Headline fine-tuned model:** the 3-layer-head LoRA run with backbone learning rate 5e-4 and 50 epochs, three seeds (`lora_lr5e-4_rep_deep3_e50*`). It is defined in `EXPERIMENTS.md` and evaluated with `configs/experiments.yaml`. Only the `b2_frozen` and `prithvi_lora` checkpoints are in the repo; the experiment checkpoints have to be retrained with `scripts/run_head_experiments.sh` or copied from whoever ran them.
+## Results
+The dataset has 1,480 chips for 2022 and 2023, from 1,400 randomly sampled grid positions plus three hand-picked test sites, after the land-cover, cloud, and albedo-quality filters. They are split 1,063 train / 228 val / 189 test across 201 spatial cells.
+
+Test-split results for the runs in `configs/config.yaml` (35,290 good cells; 95% cluster-bootstrap intervals):
+
+| Model | RMSE | R² |
+|---|---|---|
+| B1 random forest | 0.0129 [0.0117, 0.0143] | 0.950 |
+| Seasonal random forest | 0.0123 [0.0111, 0.0135] | 0.954 |
+| B2 frozen Prithvi | 0.0074 [0.0066, 0.0082] | 0.984 |
+| Prithvi + LoRA (original run) | 0.0073 [0.0065, 0.0082] | 0.984 |
+
+* LoRA reduces RMSE by 43.5% over B1 (CI 38.4% to 48.5%), so the 10% criterion is met.
+* LoRA's 0.7% gain over B2 (CI -0.9% to 2.0%) is not distinguishable from zero.
+
+The fine-tuned model used in the report is the 3-layer-head LoRA run with backbone learning rate 5e-4 and 50 epochs, over three seeds (`lora_lr5e-4_rep_deep3_e50*`). It is defined in `EXPERIMENTS.md` and evaluated with `configs/experiments.yaml`. Its checkpoints are not in the repo; retrain them with `scripts/run_head_experiments.sh`.

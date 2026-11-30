@@ -57,6 +57,7 @@ def label(name: str) -> str:
     """Readable run name."""
     return RUN_LABELS.get(name) or base_label(name)
 
+
 SPLITS = ("val", "test")
 
 
@@ -144,6 +145,7 @@ class Predictions:
         self.rf = self._rf_grids(Path(cfg["project"]["output_dir"]) / rf_exp / "predictions.parquet")
 
     def _rf_grids(self, path: Path) -> dict[str, np.ndarray] | None:
+        """Random forest predictions as (chips, 14, 14) grids, in the same chip order."""
         if not path.exists():
             logger.warning("no random forest predictions at %s; NNLS ensemble uses Prithvi runs only", path)
             return None
@@ -156,11 +158,13 @@ class Predictions:
         return out
 
     def pred(self, member: str, split: str, tta: bool) -> np.ndarray:
+        """Predictions of one run (or "rf") for a split."""
         if member == "rf":
             return self.rf[split]
         return self.d[member][f"{split}_{'tta' if tta else 'plain'}"]
 
     def rmse(self, p: np.ndarray, split: str) -> float:
+        """RMSE over the good cells of a split."""
         e = (p - self.y[split])[self.good[split]]
         return float(np.sqrt(np.mean(e**2)))
 
@@ -227,6 +231,7 @@ def report(cfg: dict) -> dict[str, Any]:
 
     # 3. candidate ensembles; pick on val
     def mean_of(members, split, tta):
+        """Unweighted mean of the members' predictions."""
         return np.mean([P.pred(m, split, tta) for m in members], axis=0)
 
     cands = {
@@ -312,7 +317,7 @@ def write_markdown(s: dict, single: pd.DataFrame, ens: pd.DataFrame, path: Path,
     for r in s["comparisons"]:
         lines.append(f"| {r['name']} | {r['rmse_reduction_pct']:+.1f}% | [{r['ci_low']:+.1f}%, {r['ci_high']:+.1f}%] | "
                      f"{r['chips_better']}/{r['n_chips']} |")
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 # ----------------------------------------------------------------------------- CLI

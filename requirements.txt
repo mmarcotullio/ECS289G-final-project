@@ -1,7 +1,7 @@
 # Install with uv into a Python 3.11 venv (TerraTorch needs >= 3.10):
 #   uv venv --python 3.11 .venv && source .venv/bin/activate
 #   uv pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu126
-# The cu126 index is required: this machine's NVIDIA driver (535, CUDA 12.2) cannot run the default cu13x torch wheels.
+# The cu126 index gives CUDA 12.6 wheels, which run on NVIDIA driver 525 or newer; drop it on machines with a newer driver.
 torch==2.14.1
 torchvision==0.29.1
 terratorch==1.2.11
