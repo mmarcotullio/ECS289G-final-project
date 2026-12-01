@@ -1,6 +1,4 @@
-# Desert Vegetation Impact on Surface Albedo
-
-A spatiotemporal Earth Observation study investigating whether fine-tuning a 30m geospatial foundation model (**Prithvi-EO-2.0**) on multi-temporal multispectral imagery improves estimation of Black-Sky surface albedo across the Mojave Desert.
+# Fine-Tuning Prithvi-EO-2.0 to Predict Surface Albedo in the Mojave Desert
 
 ## Research Question
 Does fine-tuning a geospatial foundation model (`Prithvi-EO-2.0`) on multi-temporal 30m surface reflectance improve prediction of coarse-resolution (500m `MODIS MCD43A3`) Black-Sky albedo over the Mojave Desert, and how does accuracy vary with vegetation density?
