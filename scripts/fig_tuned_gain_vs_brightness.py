@@ -30,14 +30,14 @@ def error_stats(cells: pd.DataFrame, cfg: dict, var: str, n_bins: int) -> pd.Dat
     """Per bin: bias and error SD of B2 and the tuned head (signed errors rebuilt from the saved predictions)."""
     ens_dir = Path(cfg["ensemble"].get("output_dir", "outputs/ensemble"))
     seeds = list(cfg["ensemble"]["seed_group"])
-    frozen = cfg["ensemble"].get("frozen_run", "b2_frozen")
-    runs = {r: np.load(ens_dir / f"{r}.npz") for r in [frozen] + seeds}
-    ids = runs[frozen]["test_chip_id"]
-    y = runs[frozen]["test_y"]
+    frozen = list(cfg["ensemble"].get("frozen_group") or [cfg["ensemble"].get("frozen_run", "b2_frozen")])
+    runs = {r: np.load(ens_dir / f"{r}.npz") for r in frozen + seeds}
+    ids = runs[frozen[0]]["test_chip_id"]
+    y = runs[frozen[0]]["test_y"]
     pos = {c: i for i, c in enumerate(ids)}
     i = cells["chip_id"].map(pos).values
     r, c = cells["row"].values, cells["col"].values
-    err_b2 = runs[frozen]["test_plain"][i, r, c] - y[i, r, c]
+    err_b2 = np.mean([runs[s]["test_plain"][i, r, c] for s in frozen], axis=0) - y[i, r, c]
     err_tuned = np.mean([runs[s]["test_plain"][i, r, c] for s in seeds], axis=0) - y[i, r, c]
     bins = pd.qcut(cells[var], n_bins, labels=False, duplicates="drop")
     df = pd.DataFrame({"bin": bins, "x": cells[var], "e_b2": err_b2, "e_tuned": err_tuned})

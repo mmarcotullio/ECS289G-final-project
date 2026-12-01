@@ -34,7 +34,7 @@ To respect the spatial resolution and spectral pretraining distribution of `Prit
 * `src/evaluate.py`: Test-set evaluation: RMSE/MAE/MBE/R², NDVI-quartile stratification, cluster-bootstrap CIs over 0.25° cells, paired Wilcoxon tests on per-chip MSE, the 10% hypothesis check, and report figures.
 * `src/interpret.py`: Exploratory spatial attribution (patch occlusion) comparing where the frozen and fine-tuned models look against 30m NDVI and reflectance.
 * `src/ensemble.py`, `src/figures.py`, `src/cell_features.py`, `scripts/`, `configs/experiments.yaml`: Follow-up decoder and learning-rate experiments, test-time augmentation, ensembles, and extra report figures. See `EXPERIMENTS.md`.
-* `figures/`: Report figures copied from `outputs/`. `figures/stale/` holds figures that show the original LoRA run (`prithvi_lora`) rather than the fine-tuned model used in the report.
+* `figures/final/`: The report's tables and figures. `figures/stale/` holds earlier figures made with the original one-layer runs.
 
 ## Setup
 Requires Python 3.10+ (TerraTorch) and a CUDA GPU. The pinned torch build targets CUDA 12.6 wheels, which run on NVIDIA driver 525 or newer.
@@ -86,21 +86,22 @@ python -m src.interpret           # 1 chip per NDVI quartile, 32px patches; --pa
 ```
 Results go to `outputs/evaluation/` (`summary.md` with the result tables and the hypothesis verdict, CSVs, `figures/`) and `outputs/interpret/`.
 
-`data/` and `outputs/` are not tracked in git; to skip the data build, copy `data/` into the repo root from someone who has it. All trained checkpoints are in `checkpoints/` (the final model in `checkpoints/final_LoRA_method/`). They hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
+`data/` and `outputs/` are not tracked in git; to skip the data build, copy `data/` into the repo root from someone who has it. All trained checkpoints are in `checkpoints/` (B2 in `checkpoints/final_baseline/`, the fine-tuned model in `checkpoints/final_LoRA_method/`). They hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
 
 ## Results
 The dataset has 1,480 chips for 2022 and 2023, from 1,400 randomly sampled grid positions plus three hand-picked test sites, after the land-cover, cloud, and albedo-quality filters. They are split 1,063 train / 228 val / 189 test across 201 spatial cells.
 
-Test-split results for the runs in `configs/config.yaml` (35,290 good cells; 95% cluster-bootstrap intervals):
+Test-split results (35,290 good cells; 95% cluster-bootstrap intervals). B2 and the fine-tuned model use the same three-layer decoder, 50 epochs, and three seeds (42, 1, 2); their rows are the mean over seeds.
 
-| Model | RMSE | R² |
-|---|---|---|
-| B1 random forest | 0.0129 [0.0117, 0.0143] | 0.950 |
-| Seasonal random forest | 0.0123 [0.0111, 0.0135] | 0.954 |
-| B2 frozen Prithvi | 0.0074 [0.0066, 0.0082] | 0.984 |
-| Prithvi + LoRA (original run) | 0.0073 [0.0065, 0.0082] | 0.984 |
+| Model | RMSE | R² | RMSE reduction vs B1 | RMSE reduction vs B2 |
+|---|---|---|---|---|
+| B1 random forest | 0.0129 [0.0116, 0.0143] | 0.950 | | |
+| Seasonal random forest | 0.0123 [0.0111, 0.0136] | 0.954 | 4.7% [1.6, 8.0] | |
+| B2 frozen Prithvi | 0.0073 [0.0065, 0.0083] | 0.984 | 43.2% [37.5, 49.2] | |
+| Fine-tuned Prithvi (LoRA) | 0.0071 [0.0063, 0.0079] | 0.985 | 44.9% [39.7, 50.9] | 3.0% [0.9, 5.1] |
 
-* LoRA reduces RMSE by 43.5% over B1 (CI 38.4% to 48.5%), so the 10% criterion is met.
-* LoRA's 0.7% gain over B2 (CI -0.9% to 2.0%) is not distinguishable from zero.
+* The fine-tuned model reduces RMSE by 44.9% over B1, so the 10% criterion is met.
+* Its gain over the matched frozen baseline is 3.0%, with an interval that excludes zero. The two differ only in the LoRA adapters.
+* The original runs (one-layer decoder, 30 epochs: `b2_frozen`, `prithvi_lora`) are kept for reference; that LoRA run was no better than its frozen counterpart.
 
-The fine-tuned model used in the report is the 3-layer-head LoRA run with backbone learning rate 5e-4 and 50 epochs, over three seeds (`final_LoRA_method/lora_lr5e-4_rep_deep3_e50*`). It is defined in `EXPERIMENTS.md` and evaluated with `configs/experiments.yaml`. Its three checkpoints are in `checkpoints/final_LoRA_method/`; the other experiment runs are in `checkpoints/`, and `scripts/run_head_experiments.sh` retrains all of them.
+Checkpoints: `checkpoints/final_baseline/` (B2, three seeds) and `checkpoints/final_LoRA_method/` (fine-tuned, three seeds). The report's tables and figures are in `figures/final/` and are rebuilt with `python scripts/make_report_figures.py` after `python -m src.ensemble predict`. The other experiment runs are described in `EXPERIMENTS.md`.

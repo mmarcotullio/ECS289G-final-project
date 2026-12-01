@@ -6,6 +6,7 @@
   fig3_finetuned_vs_brightness.png   fine-tuned vs B2 by brightness, and RMSE by brightness per model
   fig4_example_chips.png             two typical test chips: imagery, patchiness, albedo and each model's error
   fig5_study_area.png                the study bounding box on a satellite image of the southwestern United States
+  fig6_modis_grid_example.png        one chip: the 30 m HLS image with the 14 x 14 target grid, and its MODIS albedo
 
 B2 and the fine-tuned model are seed groups in configs/experiments.yaml (ensemble.frozen_group and
 ensemble.seed_group). Their squared error is averaged over the seeds, so every number is for a typical single run, not for an ensemble.
@@ -368,6 +369,41 @@ def fig_examples(cfg: dict, df: pd.DataFrame, path: Path) -> None:
     plt.close(fig)
 
 
+def fig_grid_example(cfg: dict, df: pd.DataFrame, path: Path) -> None:
+    """One test chip: HLS true colour with the 14 x 14 target grid drawn on it, and the MODIS albedo for each cell."""
+    d = cfg["data"]
+    man = pd.read_parquet(d["manifest_path"]).set_index("chip_id")
+    chips_root = Path(d.get("chips_dir") or Path(d["manifest_path"]).parent)
+    cid = pick_example_chips(cfg, df)[-1][1]   # the patchy chip also used in fig4
+    with np.load(chips_root / man.loc[cid, "path"]) as z:
+        hls, alb, good = z["hls"], z["albedo"], z["qa_mask"] == 1
+    refl = hls.astype(np.float32).mean(1) / 10000.0
+    rgb = np.clip(refl[[2, 1, 0]].transpose(1, 2, 0) / 0.45, 0, 1) ** 0.8
+    px = hls.shape[-1]
+    cell = px // GRID
+
+    plt = _plt()
+    fig, ax = plt.subplots(1, 2, figsize=(9.6, 4.6), layout="constrained")
+    ax[0].imshow(rgb, extent=(0, px, px, 0))
+    for k in range(GRID + 1):
+        ax[0].axhline(k * cell, color="#ffffff", lw=0.6, alpha=0.75)
+        ax[0].axvline(k * cell, color="#ffffff", lw=0.6, alpha=0.75)
+    ax[0].set_title(f"HLS input: {px} × {px} pixels at 30 m (four-season mean)")
+    im = ax[1].imshow(np.where(good, alb, np.nan), cmap="gray", extent=(0, px, px, 0), interpolation="nearest")
+    for rr, cc in zip(*np.nonzero(~good)):   # cells without a good MODIS retrieval
+        ax[1].add_patch(Rectangle((cc * cell, rr * cell), cell, cell, fc="#e3e3e3", ec="#8a8a8a", hatch="////", lw=0))
+    ax[1].set_title(f"MODIS target: {GRID} × {GRID} cells at ~500 m")
+    fig.colorbar(im, ax=ax[1], shrink=0.85, label="black-sky albedo")
+    for a in ax:   # mark one cell in both panels: 16 x 16 input pixels -> one target value
+        a.add_patch(Rectangle((3 * cell, 9 * cell), cell, cell, fc="none", ec="#ffd21f", lw=2))
+        a.set_xticks([])
+        a.set_yticks([])
+        a.grid(False)
+    ax[0].set_xlabel(f"each grid cell = {cell} × {cell} pixels = one albedo value (yellow: the same cell in both panels)", fontsize=8.5, loc="left")
+    fig.savefig(path)
+    plt.close(fig)
+
+
 MAP_EXTENT = (-124.8, -111.2, 32.0, 39.6)   # lon/lat window of scripts/data/southwest_bluemarble.jpg
 
 
@@ -436,6 +472,7 @@ def main(argv=None):
     fig_brightness(df, out / "fig3_finetuned_vs_brightness.png", a.bins, n_boot)
     fig_examples(cfg, df, out / "fig4_example_chips.png")
     fig_study_area(cfg, out / "fig5_study_area.png")
+    fig_grid_example(cfg, df, out / "fig6_modis_grid_example.png")
     print(f"{len(df):,} test cells, {df['chip_id'].nunique()} chips, {df['scell'].nunique()} spatial cells -> {out}")
 
 
