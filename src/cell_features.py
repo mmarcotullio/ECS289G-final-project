@@ -1,8 +1,8 @@
 """Per-cell test table for the vegetation-structure analysis (shared by the scripts/fig_*.py figures).
 
 One row per good-quality 500 m test cell with:
-  * errors: squared error of B1 (random forest), B2 (frozen Prithvi) and the tuned 3-layer head
-    (squared error averaged over its seed runs, no test-time augmentation);
+  * errors: squared error of B1 (random forest), B2 (frozen Prithvi) and the fine-tuned model
+    (B2 and fine-tuned: squared error averaged over their seed runs, no test-time augmentation);
   * 30 m structure from the HLS chip: mean NDVI, NDVI standard deviation ("patchiness"), and brightness
     (mean reflectance over bands and seasons); plus the MODIS albedo target;
   * the 0.25 deg spatial cell, the unit the bootstrap resamples (as in src.evaluate).
@@ -57,15 +57,15 @@ def load_test_cells(cfg: dict, cache: Path | None = None, rebuild: bool = False)
 
     ens_dir = Path(cfg["ensemble"].get("output_dir", "outputs/ensemble"))
     seeds = list(cfg["ensemble"]["seed_group"])
-    frozen = cfg["ensemble"].get("frozen_run", "b2_frozen")
-    runs = {r: np.load(ens_dir / f"{r}.npz") for r in [frozen] + seeds}
-    ids = runs[frozen]["test_chip_id"]
-    y = runs[frozen]["test_y"]
-    good = runs[frozen]["test_mask"] == 1
-    for r in seeds:
+    frozen = list(cfg["ensemble"].get("frozen_group") or [cfg["ensemble"].get("frozen_run", "b2_frozen")])   # B2 seed runs
+    runs = {r: np.load(ens_dir / f"{r}.npz") for r in frozen + seeds}
+    ids = runs[frozen[0]]["test_chip_id"]
+    y = runs[frozen[0]]["test_y"]
+    good = runs[frozen[0]]["test_mask"] == 1
+    for r in frozen[1:] + seeds:
         if not (runs[r]["test_chip_id"] == ids).all():
-            raise RuntimeError(f"{r}: chip order differs from {frozen}")
-    se_b2 = (runs[frozen]["test_plain"] - y) ** 2
+            raise RuntimeError(f"{r}: chip order differs from {frozen[0]}")
+    se_b2 = np.mean([(runs[r]["test_plain"] - y) ** 2 for r in frozen], axis=0)
     se_tuned = np.mean([(runs[r]["test_plain"] - y) ** 2 for r in seeds], axis=0)
 
     rf = pd.read_parquet(out_root / cfg["evaluation"].get("rf_experiment", "b1_rf") / "predictions.parquet")

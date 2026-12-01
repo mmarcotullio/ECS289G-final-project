@@ -213,7 +213,7 @@ def main(argv=None) -> None:
     p.add_argument("--out-dir", default=None)
     args = p.parse_args(argv)
 
-    from src.evaluate import MODEL_STYLE, load_prithvi, pick_device
+    from src.evaluate import MODEL_STYLE, PRIMARY, load_prithvi, pick_device
 
     with open(args.config) as f:
         cfg = yaml.safe_load(f)
@@ -223,7 +223,7 @@ def main(argv=None) -> None:
     out_dir = Path(args.out_dir or Path(cfg["project"]["output_dir"]) / "interpret")
     out_dir.mkdir(parents=True, exist_ok=True)
     device = pick_device(args.device)
-    exps = list(cfg.get("evaluation", {}).get("prithvi_experiments", ["b2_frozen", "prithvi_lora"]))
+    exps = list(cfg.get("evaluation", {}).get("prithvi_experiments", PRIMARY[1:]))
     ckdir = Path(cfg["project"].get("checkpoint_dir", "checkpoints"))
     exps = [e for e in exps if (ckdir / e / "best.pt").exists()]
     if not exps:

@@ -41,6 +41,9 @@ logger = logging.getLogger("ensemble")
 
 # readable names for the experiment runs (src.evaluate.MODEL_STYLE covers the original models)
 RUN_LABELS = {
+    "final_baseline/b2_frozen_deep3_e50": "B2 frozen, 3-layer head, seed 42",
+    "final_baseline/b2_frozen_deep3_e50_s1": "B2 frozen, 3-layer head, seed 1",
+    "final_baseline/b2_frozen_deep3_e50_s2": "B2 frozen, 3-layer head, seed 2",
     "lora_lr5e-4_rep": "LoRA, LR 5e-4, replicate pad",
     "lora_lr5e-4_rep_refl": "LoRA, LR 5e-4, pad + reflectance",
     "lora_lr5e-4_rep_e50": "LoRA, LR 5e-4, pad, 50 ep",

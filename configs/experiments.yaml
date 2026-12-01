@@ -3,9 +3,11 @@
 #   python -m src.evaluate all --config configs/experiments.yaml   -> outputs/evaluation_experiments/
 #   python -m src.ensemble all --config configs/experiments.yaml   -> outputs/ensemble/
 # src.evaluate compares the LAST entry of prithvi_experiments with B1 and the FIRST (B2), so keep that order.
-# ensemble.frozen_run names the B2 run used by the report figures.
+# ensemble.frozen_group (B2) and ensemble.seed_group (fine-tuned) are the seed runs the report averages over.
 # Decoder keys (model section; defaults reproduce the original head) are listed in EXPERIMENTS.md.
 # Runs (checkpoints/<name>/best.pt):
+#   final_baseline/b2_frozen_deep3_e50[_s1,_s2]   B2: frozen backbone, 3-layer head, 50 epochs, seeds 42/1/2
+#   b2_frozen, prithvi_lora              original runs: 1-layer head, 30 epochs (LoRA LR 5e-5)
 #   lora_lr5e-4_rep                      replicate padding, 30 epochs
 #   lora_lr5e-4_rep_refl                 + block-averaged reflectances into the head, 30 epochs
 #   lora_lr5e-4_rep_e50                  replicate padding, 50 epochs
@@ -103,6 +105,9 @@ evaluation:
   target_rmse_improvement_pct: 10.0
   output_subdir: evaluation_experiments
   prithvi_experiments:
+  - final_baseline/b2_frozen_deep3_e50
+  - final_baseline/b2_frozen_deep3_e50_s1
+  - final_baseline/b2_frozen_deep3_e50_s2
   - b2_frozen
   - prithvi_lora
   - lora_lr5e-4_rep
@@ -121,8 +126,14 @@ evaluation:
   - ref_liang
 ensemble:
   output_dir: outputs/ensemble
-  frozen_run: b2_frozen
+  frozen_group:
+  - final_baseline/b2_frozen_deep3_e50
+  - final_baseline/b2_frozen_deep3_e50_s1
+  - final_baseline/b2_frozen_deep3_e50_s2
   members:
+  - final_baseline/b2_frozen_deep3_e50
+  - final_baseline/b2_frozen_deep3_e50_s1
+  - final_baseline/b2_frozen_deep3_e50_s2
   - b2_frozen
   - prithvi_lora
   - lora_lr5e-4_rep
@@ -143,6 +154,6 @@ ensemble:
   - lora_lr5e-4_rep_unetgn_e50
   - lora_lr5e-4_rep_unetgn_lrd3e-4_e50
   compare_to:
-  - b2_frozen
+  - final_baseline/b2_frozen_deep3_e50
   - prithvi_lora
   - final_LoRA_method/lora_lr5e-4_rep_deep3_e50

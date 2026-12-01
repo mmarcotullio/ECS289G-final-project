@@ -76,7 +76,7 @@ evaluation:
   confidence_level: 0.95
   target_rmse_improvement_pct: 10.0   # required RMSE reduction of the fine-tuned model over B1
   output_subdir: "evaluation"         # outputs/<this>/ for tables, figures, summary.md
-  prithvi_experiments: ["b2_frozen", "prithvi_lora"]   # checkpoints/<name>/best.pt
+  prithvi_experiments: ["final_baseline/b2_frozen_deep3_e50", "final_LoRA_method/lora_lr5e-4_rep_deep3_e50"]   # B2 and fine-tuned, seed 42 (checkpoints/<name>/best.pt)
   rf_experiment: "b1_rf"              # outputs/<name>/predictions.parquet from src.train_rf
   seasonal_rf_experiment: "b1_rf_seasonal"  # optional comparison from src.train_rf --seasonal
   reference_experiments: ["ref_mean", "ref_linear", "ref_liang"]

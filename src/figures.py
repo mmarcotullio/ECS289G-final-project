@@ -3,12 +3,12 @@
 src/evaluate.py already makes the headline figures (RMSE bars, NDVI quartiles, predicted vs observed,
 example maps). This adds the ones it doesn't:
 
-1. study_area.png         chip locations by split, and test chips coloured by LoRA per-chip RMSE
-2. chip_rmse_pairs.png    per-chip RMSE, LoRA vs B2 and LoRA vs B1 (points below the line = LoRA better)
+1. study_area.png         chip locations by split, and test chips coloured by the fine-tuned per-chip RMSE
+2. chip_rmse_pairs.png    per-chip RMSE, fine-tuned vs B2 and B1 (points below the line = fine-tuned better)
 3. error_vs_ndvi.png      per-chip RMSE against chip mean NDVI, with binned medians
 4. error_breakdown.png    how much of each model's MSE is a single offset per chip, and edge vs interior RMSE
 
-Needs outputs/<model>/predictions.parquet for b1_rf, b2_frozen and prithvi_lora (src.train_rf and
+Needs outputs/<model>/predictions.parquet for B1, B2 and the fine-tuned run named in the config (src.train_rf and
 src.evaluate predict) and the chip manifest.
 
 Usage:
@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.evaluate import PRIMARY, _plt, color, label, load_config, load_predictions
+from src.evaluate import _plt, color, label, load_config, load_predictions, primary_models
 
 logger = logging.getLogger("figures")
 
@@ -62,8 +62,8 @@ def error_breakdown(wide: pd.DataFrame, models: list[str]) -> pd.DataFrame:
 
 
 # ----------------------------------------------------------------------------- figures
-def fig_study_area(manifest: pd.DataFrame, chips: pd.DataFrame, bbox: list[float], path: Path) -> None:
-    """Left: every chip by split. Right: test chips coloured by LoRA per-chip RMSE."""
+def fig_study_area(manifest: pd.DataFrame, chips: pd.DataFrame, bbox: list[float], tuned: str, path: Path) -> None:
+    """Left: every chip by split. Right: test chips coloured by the fine-tuned model's per-chip RMSE."""
     plt = _plt()
     fig, ax = plt.subplots(1, 2, figsize=(10, 4.4), sharex=True, sharey=True)
     split_style = {"train": ("#c7c7c7", 8), "val": ("#f4a261", 10), "test": ("#264653", 12)}
@@ -74,10 +74,10 @@ def fig_study_area(manifest: pd.DataFrame, chips: pd.DataFrame, bbox: list[float
     ax[0].set_title("Chips by split (whole 0.25° cells held out)")
 
     ax[1].scatter(manifest["lon"], manifest["lat"], s=6, c="#ececec", lw=0)
-    pts = chips.groupby(["lat", "lon"])["prithvi_lora"].mean().reset_index()  # 2022 and 2023 share a location
-    sc = ax[1].scatter(pts["lon"], pts["lat"], c=pts["prithvi_lora"], s=22, cmap="magma_r", lw=0.3, edgecolor="#444444")
-    fig.colorbar(sc, ax=ax[1], shrink=0.85, label="LoRA per-chip RMSE")
-    ax[1].set_title("Test chips: LoRA error")
+    pts = chips.groupby(["lat", "lon"])[tuned].mean().reset_index()  # 2022 and 2023 share a location
+    sc = ax[1].scatter(pts["lon"], pts["lat"], c=pts[tuned], s=22, cmap="magma_r", lw=0.3, edgecolor="#444444")
+    fig.colorbar(sc, ax=ax[1], shrink=0.85, label="Fine-tuned per-chip RMSE")
+    ax[1].set_title("Test chips: fine-tuned error")
 
     lon0, lat0, lon1, lat1 = bbox
     for a in ax:
@@ -90,23 +90,24 @@ def fig_study_area(manifest: pd.DataFrame, chips: pd.DataFrame, bbox: list[float
     plt.close(fig)
 
 
-def fig_chip_rmse_pairs(chips: pd.DataFrame, path: Path) -> None:
-    """Per-chip RMSE of LoRA against B2 and B1; the 1:1 line splits wins from losses."""
+def fig_chip_rmse_pairs(chips: pd.DataFrame, models: list[str], path: Path) -> None:
+    """Per-chip RMSE of the fine-tuned model against B2 and B1; the 1:1 line splits wins from losses."""
+    rf, frozen, tuned = models
     plt = _plt()
     fig, ax = plt.subplots(1, 2, figsize=(8.6, 4.2))
-    for a, ref in zip(ax, ("b2_frozen", "b1_rf")):
-        x, y = chips[ref], chips["prithvi_lora"]
+    for a, ref in zip(ax, (frozen, rf)):
+        x, y = chips[ref], chips[tuned]
         hi = float(max(x.max(), y.max())) * 1.05
         a.plot([0, hi], [0, hi], ls="--", c="#444444", lw=0.8)
         a.scatter(x, y, s=12, c=color(ref), alpha=0.7, lw=0)
         wins = int((y < x).sum())
-        a.text(0.04, 0.96, f"LoRA better on {wins}/{len(chips)} chips", transform=a.transAxes, va="top", fontsize=8)
+        a.text(0.04, 0.96, f"Fine-tuned better on {wins}/{len(chips)} chips", transform=a.transAxes, va="top", fontsize=8)
         a.set_xlim(0, hi)
         a.set_ylim(0, hi)
         a.set_aspect("equal")
         a.set_xlabel(f"{label(ref)}: per-chip RMSE")
-        a.set_ylabel(f"{label('prithvi_lora')}: per-chip RMSE")
-        a.set_title(f"LoRA vs {label(ref)}")
+        a.set_ylabel(f"{label(tuned)}: per-chip RMSE")
+        a.set_title(f"Fine-tuned vs {label(ref)}")
     fig.savefig(path)
     plt.close(fig)
 
@@ -170,18 +171,19 @@ def main(argv=None) -> None:
         Path(cfg["project"]["output_dir"]) / cfg["evaluation"].get("output_subdir", "evaluation") / "figures_extra")
     out.mkdir(parents=True, exist_ok=True)
 
-    wide, found = load_predictions(cfg, PRIMARY)
-    missing = [m for m in PRIMARY if m not in found]
+    models = primary_models(cfg)
+    wide, found = load_predictions(cfg, models)
+    missing = [m for m in models if m not in found]
     if missing:
         raise SystemExit(f"missing predictions for {missing}; run src.train_rf and src.evaluate predict first")
     manifest = pd.read_parquet(cfg["data"]["manifest_path"])
-    chips = chip_table(wide, PRIMARY)
-    br = error_breakdown(wide, PRIMARY)
+    chips = chip_table(wide, models)
+    br = error_breakdown(wide, models)
     br.to_csv(out / "error_breakdown.csv", index=False)
 
-    fig_study_area(manifest, chips, cfg["region_and_time"]["study_area_bbox"], out / "study_area.png")
-    fig_chip_rmse_pairs(chips, out / "chip_rmse_pairs.png")
-    fig_error_vs_ndvi(chips, PRIMARY, out / "error_vs_ndvi.png")
+    fig_study_area(manifest, chips, cfg["region_and_time"]["study_area_bbox"], models[2], out / "study_area.png")
+    fig_chip_rmse_pairs(chips, models, out / "chip_rmse_pairs.png")
+    fig_error_vs_ndvi(chips, models, out / "error_vs_ndvi.png")
     fig_error_breakdown(br, out / "error_breakdown.png")
     logger.info("wrote 4 figures and error_breakdown.csv -> %s", out)
 

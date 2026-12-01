@@ -41,13 +41,26 @@ logger = logging.getLogger("evaluate")
 MODEL_STYLE = {
     "b1_rf": ("B1 Random forest", "#257de0"),
     "b1_rf_seasonal": ("Seasonal random forest", "#7b58a8"),
-    "b2_frozen": ("B2 Frozen Prithvi", "#f47230"),
-    "prithvi_lora": ("Prithvi + LoRA", "#00b894"),
+    "final_baseline/b2_frozen_deep3_e50": ("B2 Frozen Prithvi", "#f47230"),
+    "final_baseline/b2_frozen_deep3_e50_s1": ("B2 Frozen Prithvi, seed 1", "#f47230"),
+    "final_baseline/b2_frozen_deep3_e50_s2": ("B2 Frozen Prithvi, seed 2", "#f47230"),
+    "final_LoRA_method/lora_lr5e-4_rep_deep3_e50": ("Fine-tuned Prithvi", "#6c5ce7"),
+    "final_LoRA_method/lora_lr5e-4_rep_deep3_e50_s1": ("Fine-tuned Prithvi, seed 1", "#6c5ce7"),
+    "final_LoRA_method/lora_lr5e-4_rep_deep3_e50_s2": ("Fine-tuned Prithvi, seed 2", "#6c5ce7"),
+    "b2_frozen": ("Original frozen (1-layer, 30 ep)", "#f9a97f"),
+    "prithvi_lora": ("Original LoRA (1-layer, 30 ep)", "#00b894"),
     "ref_linear": ("Linear on 6 bands", "#5b5b5b"),
     "ref_liang": ("Liang (2001) formula", "#8f8f8f"),
     "ref_mean": ("Train-set mean", "#bdbdbd"),
 }
-PRIMARY = ["b1_rf", "b2_frozen", "prithvi_lora"]
+PRIMARY = ["b1_rf", "final_baseline/b2_frozen_deep3_e50", "final_LoRA_method/lora_lr5e-4_rep_deep3_e50"]   # fallback when a config has no evaluation section
+
+
+def primary_models(cfg: dict) -> list[str]:
+    """B1, B2 and the fine-tuned run named in the config (first and last of prithvi_experiments)."""
+    e = cfg.get("evaluation", {})
+    prithvi = list(e.get("prithvi_experiments", PRIMARY[1:]))
+    return [e.get("rf_experiment", "b1_rf"), prithvi[0], prithvi[-1]]
 
 
 def label(name: str) -> str:
@@ -481,7 +494,7 @@ def report(cfg: dict, args: argparse.Namespace) -> dict[str, Any]:
     seed = int(cfg["project"]["random_seed"])
     rf_exp = ecfg.get("rf_experiment", "b1_rf")
     seasonal_rf = ecfg.get("seasonal_rf_experiment", "b1_rf_seasonal")
-    prithvi = list(ecfg.get("prithvi_experiments", ["b2_frozen", "prithvi_lora"]))
+    prithvi = list(ecfg.get("prithvi_experiments", PRIMARY[1:]))
     refs = list(ecfg.get("reference_experiments", ["ref_mean", "ref_linear", "ref_liang"]))
     out_dir = Path(cfg["project"]["output_dir"]) / ecfg.get("output_subdir", "evaluation")
     fig_dir = out_dir / "figures"
@@ -644,7 +657,7 @@ def main(argv=None) -> None:
     cfg = load_config(args.config)
     if args.stage in ("predict", "all"):
         device = pick_device(args.device)
-        for exp in cfg.get("evaluation", {}).get("prithvi_experiments", ["b2_frozen", "prithvi_lora"]):
+        for exp in cfg.get("evaluation", {}).get("prithvi_experiments", PRIMARY[1:]):
             predict_prithvi(cfg, exp, args.splits, device, args.batch_size, args.num_workers, args.overwrite)
     if args.stage in ("report", "all"):
         report(cfg, args)

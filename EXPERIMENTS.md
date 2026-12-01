@@ -3,6 +3,13 @@
 Follow-up work on top of the main pipeline in README.md. The original LoRA adapters barely moved at
 `learning_rate_backbone: 5e-5`, so these runs use 5e-4 and try decoder changes.
 
+## Final models
+* **B2** (`checkpoints/final_baseline/`): frozen backbone, three-layer conv head, replicate padding, 50 epochs, seeds 42, 1, 2.
+* **Fine-tuned** (`checkpoints/final_LoRA_method/`): the same head, padding, epochs and seeds, plus LoRA adapters at learning rate 5e-4.
+
+The two differ only in the adapters. `configs/experiments.yaml` lists them as `ensemble.frozen_group` and `ensemble.seed_group`,
+and `scripts/make_report_figures.py` averages each over its seeds. The remaining runs below are the experiments that led here.
+
 ## Code
 * `src/models.py` / `src/train.py`: decoder options. Checkpoints store their own settings, so the original one-layer checkpoints still load;
   `configs/config.yaml` now sets the three-layer head with replicate padding for new runs.
@@ -34,7 +41,7 @@ python -m src.figures                                              # -> outputs/
 
 ## Vegetation structure figures
 `src/cell_features.py` builds a per-cell test table (30 m NDVI mean and patchiness, brightness, albedo, and the
-squared errors of B1, B2 and the tuned 3-layer head averaged over its seeds) and a cluster-bootstrap binned gain.
+squared errors of B1, and of B2 and the fine-tuned model each averaged over their three seeds) and a cluster-bootstrap binned gain.
 It needs `outputs/ensemble/*.npz` from `src.ensemble predict`.
 ```bash
 python scripts/fig_gain_vs_patchiness.py          # gain vs within-cell NDVI std: B2 vs B1, and tuned vs B2
