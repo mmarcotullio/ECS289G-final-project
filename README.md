@@ -33,7 +33,7 @@ To respect the spatial resolution and spectral pretraining distribution of `Prit
 * `src/train_rf.py`: Baseline B1 (random forest on per-cell spectral summary features) and reference predictors; writes per-cell predictions.
 * `src/evaluate.py`: Test-set evaluation: RMSE/MAE/MBE/R², NDVI-quartile stratification, cluster-bootstrap CIs over 0.25° cells, paired Wilcoxon tests on per-chip MSE, the 10% hypothesis check, and report figures.
 * `src/interpret.py`: Exploratory spatial attribution (patch occlusion) comparing where the frozen and fine-tuned models look against 30m NDVI and reflectance.
-* `src/ensemble.py`, `src/figures.py`, `src/cell_features.py`, `scripts/`, `configs/experiments.yaml`: Follow-up decoder and learning-rate experiments, test-time augmentation, ensembles, and extra report figures. See `EXPERIMENTS.md`.
+* `src/ensemble.py`, `src/figures.py`, `src/cell_features.py`, `scripts/`, `configs/experiments.yaml`: Follow-up decoder and learning-rate experiments, test-time augmentation, ensembles, and extra report figures (see Experiments below).
 * `figures/final/`: The report's tables and figures. `figures/stale/` holds earlier figures made with the original one-layer runs.
 
 ## Setup
@@ -88,6 +88,24 @@ Results go to `outputs/evaluation/` (`summary.md` with the result tables and the
 
 `data/` and `outputs/` are not tracked in git; to skip the data build, copy `data/` into the repo root from someone who has it. All trained checkpoints are in `checkpoints/` (B2 in `checkpoints/final_baseline/`, the fine-tuned model in `checkpoints/final_LoRA_method/`). They hold only the trained decoder and LoRA weights, so the Prithvi weights above are still needed.
 
+## Experiments
+The first LoRA run (`prithvi_lora`: one-layer decoder, adapter learning rate 5e-5, 30 epochs) was no better than its frozen counterpart, so follow-up runs raised the adapter learning rate to 5e-4 and tried decoder changes: replicate padding, a deeper conv head, block-averaged reflectances fed to the head, and a UNet decoder. The three-layer head was kept.
+
+* **B2** (`checkpoints/final_baseline/`): frozen backbone, three-layer conv head, replicate padding, 50 epochs, seeds 42, 1, 2.
+* **Fine-tuned** (`checkpoints/final_LoRA_method/`): the same head, padding, epochs and seeds, plus LoRA adapters at learning rate 5e-4.
+
+The two differ only in the adapters. `configs/experiments.yaml` lists every run, with B2 as `ensemble.frozen_group` and the fine-tuned model as `ensemble.seed_group`. Each checkpoint stores its own settings, so the earlier one-layer checkpoints still load.
+
+```bash
+bash scripts/run_head_experiments.sh                               # the exact training command for every run
+python -m src.evaluate all --config configs/experiments.yaml       # per-run metrics -> outputs/evaluation_experiments/
+python -m src.ensemble all --config configs/experiments.yaml       # predictions, test-time augmentation, ensembles -> outputs/ensemble/
+python scripts/make_report_figures.py                              # report tables and figures -> figures/final/
+python scripts/fig_gain_vs_patchiness.py                           # gain vs within-cell NDVI patchiness
+python scripts/fig_tuned_gain_vs_brightness.py                     # fine-tuned vs B2 by brightness
+```
+The last three need the predictions from `src.ensemble`. Decoder options are flags of `src.train` (`python -m src.train --help`).
+
 ## Results
 The dataset has 1,480 chips for 2022 and 2023, from 1,400 randomly sampled grid positions plus three hand-picked test sites, after the land-cover, cloud, and albedo-quality filters. They are split 1,063 train / 228 val / 189 test across 201 spatial cells.
 
@@ -104,4 +122,4 @@ Test-split results (35,290 good cells; 95% cluster-bootstrap intervals). B2 and 
 * Its gain over the matched frozen baseline is 3.0%, with an interval that excludes zero. The two differ only in the LoRA adapters.
 * The original runs (one-layer decoder, 30 epochs: `b2_frozen`, `prithvi_lora`) are kept for reference; that LoRA run was no better than its frozen counterpart.
 
-Checkpoints: `checkpoints/final_baseline/` (B2, three seeds) and `checkpoints/final_LoRA_method/` (fine-tuned, three seeds). The report's tables and figures are in `figures/final/` and are rebuilt with `python scripts/make_report_figures.py` after `python -m src.ensemble predict`. The other experiment runs are described in `EXPERIMENTS.md`.
+Checkpoints: `checkpoints/final_baseline/` (B2, three seeds) and `checkpoints/final_LoRA_method/` (fine-tuned, three seeds). The report's tables and figures are in `figures/final/` and are rebuilt with `python scripts/make_report_figures.py` after `python -m src.ensemble predict`.
